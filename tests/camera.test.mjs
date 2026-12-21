@@ -18,6 +18,9 @@ test('fullscreen fits all four map corners in the available HUD space without st
     assert.ok(camera.width<=w+1e-6 && camera.height<=h+1e-6)
     assert.ok(Math.abs(camera.width-w)<1e-6 || Math.abs(camera.height-h)<1e-6)
     for (const x of [0,1]) for (const y of [0,1]) {
+      const clip = new Vector3(x*map.cols,0,y*map.rows).project(camera.lens)
+      assert.ok(Math.abs(clip.x*w/2-(x-.5)*camera.width)<1e-6)
+      assert.ok(Math.abs(clip.y*h/2-(.5-y)*camera.height)<1e-6)
       const hit = camera.getWorldPoint(x*camera.width,y*camera.height)
       assert.ok(Math.abs(hit.x-x*map.cols*width)<1e-6)
       assert.ok(Math.abs(hit.y-y*map.rows*height)<1e-6)

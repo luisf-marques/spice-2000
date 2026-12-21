@@ -180,7 +180,7 @@ class Battlefield {
     this.effects = new BattlefieldEffects(display.scene,this.level.grid)
     const events = new AbortController()
     const {signal} = events
-    const canvas = renderer.domElement
+    const canvas = display.overlay.canvas
     get('console').addEventListener('click',e => {
       if (e.detail && !this.paused && e.target instanceof Element && e.target.closest('button'))
         get('map').focus({preventScroll:true})

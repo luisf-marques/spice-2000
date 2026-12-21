@@ -146,9 +146,11 @@ button:disabled { opacity: .6; cursor: default }
   position: static; grid-area: 1 / 1; max-width: none; justify-content: space-evenly;
 }
 :root:fullscreen #map {
-  position: relative; grid-area: 2 / 1; background: #080f12;
+  position: relative; grid-area: 2 / 1; cursor: default;
 }
 :root:fullscreen #map canvas { margin: auto }
+:root:fullscreen #map canvas[aria-hidden] { cursor: crosshair }
+:root:fullscreen #map.aiming canvas[aria-hidden] { cursor: cell }
 :root:fullscreen #console {
   position: static; grid-area: 1 / 2 / -1 / 3; max-height: none; overflow: hidden;
 }

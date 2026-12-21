@@ -52,7 +52,7 @@ export class BattlefieldView {
     renderer.shadowMap.type = T.PCFShadowMap
     this.scene.background = new T.Color(0xa46740)
     this.scene.add(this.terrain,light,light.target,new T.HemisphereLight(0xe2edff,0xe4ac89,1.68))
-    renderer.domElement.style.touchAction = 'none'
+    renderer.domElement.style.pointerEvents = 'none'
     host.prepend(renderer.domElement,this.overlay.canvas)
     this.resize()
   }
@@ -63,15 +63,14 @@ export class BattlefieldView {
     const fullscreen = !!document.fullscreenElement
     this.camera.resize(clientWidth,clientHeight,fullscreen)
     const {width:w,height:h} = this.camera
-    for (const canvas of [this.renderer.domElement,this.overlay.canvas]) {
-      canvas.style.width = fullscreen ? `${w}px` : ''
-      canvas.style.height = fullscreen ? `${h}px` : ''
-    }
+    this.overlay.canvas.style.width = fullscreen ? `${w}px` : ''
+    this.overlay.canvas.style.height = fullscreen ? `${h}px` : ''
+    this.terrain.extend((clientWidth-w)/(2*W*this.camera.zoom),(clientHeight-h)/(2*H*this.camera.zoom))
     this.density = window.devicePixelRatio
-    const ratio = Math.min(this.density,2,this.renderer.capabilities.maxTextureSize/Math.max(w,h),
-      Math.sqrt(8388608/(w*h)))
+    const ratio = Math.min(this.density,2,this.renderer.capabilities.maxTextureSize/Math.max(clientWidth,clientHeight),
+      Math.sqrt(8388608/(clientWidth*clientHeight)))
     const backing = this.quality===0 ? Math.min(1,ratio) : ratio
-    this.renderer.setSize(Math.round(w*backing),Math.round(h*backing),false)
+    this.renderer.setSize(Math.round(clientWidth*backing),Math.round(clientHeight*backing),false)
     this.overlay.canvas.width = Math.round(w*ratio)
     this.overlay.canvas.height = Math.round(h*ratio)
   }

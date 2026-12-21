@@ -28,6 +28,7 @@ export class MapCamera {
   }
 
   resize(width:number,height:number,fitMap=false) {
+    const viewportWidth = width, viewportHeight = height
     if (fitMap) {
       const mapWidth = this.grid.cols*W, mapHeight = this.grid.rows*H
       const scale = Math.min(width/mapWidth,height/mapHeight)
@@ -37,9 +38,10 @@ export class MapCamera {
     this.width = width
     this.height = height
     const camera = this.lens
-    camera.right = this.width/(2*W*this.zoom)
+    // The lens includes scenery; the tactical canvas covers only playable ground.
+    camera.right = viewportWidth/(2*W*this.zoom)
     camera.left = -camera.right
-    camera.top = this.height/(2*W*this.zoom)
+    camera.top = viewportHeight/(2*W*this.zoom)
     camera.bottom = -camera.top
     camera.updateProjectionMatrix()
     this.centerOn(this.centerX,this.centerY)
@@ -56,7 +58,11 @@ export class MapCamera {
   }
 
   getWorldPoint(x:number,y:number) {
-    this.picker.setFromCamera(new Vector2(2*x/this.width-1,1-2*y/this.height),this.lens)
+    const scale = W*this.zoom
+    this.picker.setFromCamera(new Vector2(
+      (x-this.width/2)/(this.lens.right*scale),
+      (this.height/2-y)/(this.lens.top*scale)
+    ),this.lens)
     const hit = this.picker.ray.intersectPlane(ground,new Vector3())!
     return new Vector2(hit.x*W,hit.z*H)
   }

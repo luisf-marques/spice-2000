@@ -8,7 +8,7 @@ export class TacticalOverlay {
   private ctx = this.canvas.getContext('2d')!
 
   constructor() {
-    this.canvas.style.cssText = 'position:absolute;inset:0;pointer-events:none'
+    this.canvas.style.touchAction = 'none'
     this.canvas.setAttribute('aria-hidden','true')
   }
   clear(camera:MapCamera) {

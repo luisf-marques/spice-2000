@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { ground, seeded } from '../art'
+import { ground, paintSand, seeded } from '../art'
 import { width as W, height as H, type Level } from '../data/rules'
 import { noise } from '../sandstone'
 import type { Mission } from '../sim/mission'
@@ -40,6 +40,44 @@ function landscape({grid,id}:Level,limit:number) {
   }))
   mesh.receiveShadow = mesh.castShadow = true
   return mesh
+}
+
+function outskirts({grid:{cols,rows},id}:Level,sides:boolean,sign:number,depth:number) {
+  const span = sides ? rows : cols
+  const edge = sign<0 ? 0 : sides ? cols : rows
+  const strip = document.createElement('canvas')
+  const repeat = 12
+  strip.width = (sides ? repeat : span)*W
+  strip.height = (sides ? span : repeat)*H
+  const start = sign<0 ? -repeat : edge
+  paintSand(strip.getContext('2d')!,1,sides ? start*W : 0,sides ? 0 : start*H)
+  const map = new T.CanvasTexture(strip)
+  map.colorSpace = T.SRGBColorSpace
+  map.wrapS = map.wrapT = T.MirroredRepeatWrapping
+
+  const width = sides ? depth : span, height = sides ? span : depth
+  const surface = new T.PlaneGeometry(width,height,Math.ceil(width*4),Math.ceil(height*4))
+  surface.rotateX(-Math.PI/2)
+  const {position,uv} = surface.attributes
+  const colors = new T.BufferAttribute(new Float32Array(position.count*3),3)
+  for (let i=0;i<position.count;i++) {
+    const x = position.getX(i)+(sides ? edge+sign*(depth/2-.25) : span/2)
+    const z = position.getZ(i)+(sides ? span/2 : edge+sign*(depth/2-.25))
+    const distance = sign*((sides ? x : z)-edge)
+    const fade = T.MathUtils.smoothstep(distance,0,4)
+    const wind = z*1.35+x*.48+noise(x*.35,z*.3)*2.4
+    const ridge = Math.pow(.5+.5*Math.cos(wind),3)
+    // Tuck the seam below playable ground and soften contrast beyond the boundary.
+    position.setXYZ(i,x,-.055+fade*(ridge*.55+noise(x*.22,z*.16)*.4),z)
+    uv.setXY(i,sides ? (x-start)/repeat : x/span,1-(sides ? z/span : (z-start)/repeat))
+    const shade = 1-.34*fade
+    colors.setXYZ(i,shade,shade,shade)
+  }
+  surface.setAttribute('color',colors)
+  surface.computeVertexNormals()
+  return new T.Mesh(surface,new T.MeshStandardMaterial({
+    color:groundTint[id] ?? 0xffffff,map,bumpMap:map,bumpScale:.026,vertexColors:true
+  }))
 }
 
 function seam(level:Level,p:number) {
@@ -88,6 +126,7 @@ function seam(level:Level,p:number) {
 
 export class Terrain extends T.Group {
   private fields = new Map<number,T.Group>()
+  private borders = new Map<boolean,T.Group>()
   constructor(private level:Level,limit:number) {
     super()
     this.add(landscape(level,limit))
@@ -95,6 +134,19 @@ export class Terrain extends T.Group {
       const bed = seam(level,p)
       this.fields.set(p,bed)
       this.add(bed)
+    }
+  }
+  extend(horizontal:number,vertical:number) {
+    for (const sides of [false,true]) {
+      const margin = sides ? horizontal : vertical
+      let border = this.borders.get(sides)
+      if (margin>.001 && !border) {
+        border = new T.Group()
+        for (const sign of [-1,1]) border.add(outskirts(this.level,sides,sign,64))
+        this.borders.set(sides,border)
+        this.add(border)
+      }
+      if (border) border.visible = margin>.001
     }
   }
   update(sim:Mission) {
