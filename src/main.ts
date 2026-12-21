@@ -209,7 +209,7 @@ class Battlefield {
     canvas.addEventListener('pointerup',e => { move(e); this.up(e) },{signal})
     canvas.addEventListener('pointerleave',() => { this.drag = undefined },{signal})
     window.addEventListener('keydown',e => {
-      if (this.paused || this.sim.result || e.target instanceof HTMLInputElement) return
+      if (this.paused || this.sim.result || (e.target instanceof HTMLInputElement && e.code.startsWith('Arrow'))) return
       if (e.code==='Space' && !(e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))) {
         e.preventDefault()
         document.body.classList.add('clear-map')
@@ -223,7 +223,7 @@ class Battlefield {
     window.addEventListener('blur',() => this.clearKeys(),{signal})
     const missionKeys = (event: KeyboardEvent) => {
       if (event.repeat || this.sim.result || dedication.open) return
-      if (!event.ctrlKey && !event.metaKey && !event.altKey && !(event.target instanceof HTMLInputElement)) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
         if (event.code==='KeyP') return this.toggle()
         if (event.code==='KeyO') return this.toggle(true)
       }
@@ -665,7 +665,7 @@ class Battlefield {
     const speed = Math.min(delta,70)*.65/cam.zoom
     const held = (a:string,b:string) => Number(this.keys.has('Arrow'+a) || this.keys.has('Key'+b))
     const dx = held('Right','D')-held('Left','A'), dy = held('Down','S')-held('Up','W')
-    if (dx || dy) cam.centerOn(cam.worldView.centerX+speed*dx,cam.worldView.centerY+speed*dy)
+    if (!document.fullscreenElement && (dx || dy)) cam.centerOn(cam.worldView.centerX+speed*dx,cam.worldView.centerY+speed*dy)
     if (audio) audio.view = cam.worldView
     this.elapsed += Math.min(delta,250)/1000
     while (this.elapsed >= step) {

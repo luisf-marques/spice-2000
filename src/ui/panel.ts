@@ -105,8 +105,7 @@ export function bindPanel(issue: (action: Action, append: boolean) => void, grou
     hide()
   }
   const shortcut = (event: KeyboardEvent) => {
-    if (!get('overlay').hidden || event.repeat || event.altKey ||
-        event.target instanceof HTMLInputElement || event.isComposing) return
+    if (!get('overlay').hidden || event.repeat || event.altKey || event.isComposing) return
     if (/^[1-9]$/.test(event.key)) {
       event.preventDefault()
       group(Number(event.key),event.ctrlKey || event.metaKey)

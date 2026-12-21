@@ -11,6 +11,7 @@ export class MapCamera {
   readonly picker = new Raycaster()
   private centerX = 0
   private centerY = 0
+  private focus = new Vector2()
   width = 1
   height = 1
   get zoom() {
@@ -44,10 +45,12 @@ export class MapCamera {
     camera.top = viewportHeight/(2*W*this.zoom)
     camera.bottom = -camera.top
     camera.updateProjectionMatrix()
-    this.centerOn(this.centerX,this.centerY)
+    this.centerOn(this.focus.x,this.focus.y)
   }
 
   centerOn(x:number,y:number) {
+    // Fitting the entire map temporarily clamps the view, not the player's focus.
+    this.focus.set(x,y)
     const {width,height} = this.worldView
     this.centerX = MathUtils.clamp(x,width/2,this.grid.cols*W-width/2)
     this.centerY = MathUtils.clamp(y,height/2,this.grid.rows*H-height/2)

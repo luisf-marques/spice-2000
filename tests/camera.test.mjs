@@ -31,6 +31,21 @@ test('fullscreen fits all four map corners in the available HUD space without st
   }
 })
 
+test('leaving fullscreen restores the last map focus, including a mission started fullscreen',() => {
+  const camera = new MapCamera(map)
+  camera.resize(1280,800,true)
+  camera.centerOn(10*width,15*height)
+  camera.resize(1280,800)
+  assert.ok(camera.worldView.contains(5*width,14*height))
+  camera.centerOn(29*width,15*height)
+  const before = camera.worldView
+  camera.resize(1694,1026,true)
+  camera.resize(1850,1026,true)
+  camera.resize(1280,800)
+  assert.equal(camera.worldView.centerX,before.centerX)
+  assert.equal(camera.worldView.centerY,before.centerY)
+})
+
 test('panning reaches both opposite corners after a window resize',() => {
   const camera = new MapCamera(map)
   for (const [w,h] of [[1280,900],[2560,1080],[1920,1080],[1280,900]]) {
