@@ -2,7 +2,7 @@ import { height, width, type Level, type Weapon } from '../data/rules'
 import type { Entity, Location } from '../sim/entity'
 import type { Mission } from '../sim/mission'
 import { combatReport, renderReport, synth, type Cue, type Loop, type Report } from './sounds'
-import { Score } from './score'
+import { MenuScore, Score } from './score'
 import type { Wind } from '../wind'
 
 type View = { centerX: number, centerY: number, width: number, height: number }
@@ -44,6 +44,7 @@ class Mixer {
   private alertEnd = 0
   private windLevel = 1
   private score: Score
+  readonly menu: MenuScore
   view?: View
 
   constructor(readonly ctx: AudioContext) {
@@ -58,6 +59,7 @@ class Mixer {
     this.wind = ctx.createGain()
     for (const bus of [this.fx,this.music,this.wind]) bus.connect(this.master)
     this.score = new Score(ctx,this.music)
+    this.menu = new MenuScore(ctx,this.master)
     for (const {cue,data} of clips) {
       data.then(async bytes => {
         if (bytes) this.speech.set(cue,await ctx.decodeAudioData(bytes.slice(0)))
@@ -266,7 +268,8 @@ try {
   console.warn('Unable to restore audio settings',error)
 }
 function apply(save: boolean) {
-  mute.textContent = muted ? 'Unmute' : 'Mute'
+  mute.querySelector('span')!.textContent = muted ? 'Unmute' : 'Mute'
+  mute.title = muted ? 'Unmute sound' : 'Mute sound'
   mute.setAttribute('aria-pressed',String(muted))
   audio?.volume(muted ? 0 : volume.valueAsNumber/100)
   if (save) {

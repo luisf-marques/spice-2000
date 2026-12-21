@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false}})
 const { combatReport, renderReport, synth } = await vite.ssrLoadModule('/src/audio/sounds.ts')
-const { Score } = await vite.ssrLoadModule('/src/audio/score.ts')
+const { MenuScore, Score } = await vite.ssrLoadModule('/src/audio/score.ts')
 const { longWithdrawal } = await vite.ssrLoadModule('/src/data/actThree.ts')
 await vite.close()
 
@@ -32,6 +32,40 @@ function scoreHarness(t) {
   t.after(() => { globalThis.document = previous })
   return {score:new Score(context,{}),context,starts,gains}
 }
+
+test('menu variations crossfade on one clock and resume in phase after the intro', async t => {
+  const {context,starts,gains} = scoreHarness(t)
+  const menu = new MenuScore(context,{})
+  await menu.enter()
+  assert.equal(starts.length,3)
+  assert.ok(starts.every(([when,offset])=>when===starts[0][0] && offset===0))
+  assert.ok(gains[0].value>0 && !gains[1].value && !gains[2].value)
+  context.currentTime = starts[0][0]+12
+  await menu.enter('Korran')
+  assert.ok(!gains[1].value && gains[2].value>0)
+  await menu.enter()
+  assert.equal(starts.length,3)
+  menu.stop(true)
+  context.currentTime += 5
+  await menu.enter('Veyra')
+  assert.ok(gains[4].value>0 && !gains[5].value)
+  assert.equal(starts.length,6)
+  assert.ok(starts.slice(3).every(([,offset])=>Math.abs(offset-2)<1e-6))
+  menu.stop(false)
+  await menu.enter('Korran')
+  assert.equal(starts.at(-1)[1],0)
+})
+
+test('a late menu download cannot restart music after deployment', async t => {
+  const {context,starts} = scoreHarness(t)
+  const menu = new MenuScore(context,{})
+  const pending = menu.enter()
+  menu.stop(false)
+  await pending
+  assert.equal(starts.length,0)
+  await menu.enter('Veyra')
+  assert.equal(starts.length,3)
+})
 
 test('mission progress survives combat and pause without drifting or restarting the stems', async t => {
   const {score,context,starts,gains} = scoreHarness(t)

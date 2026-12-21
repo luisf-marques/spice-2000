@@ -135,6 +135,41 @@ class Theme:
         ],input=mix.astype('<f4',copy=False).tobytes(),check=True)
 
 
+class Overture(Theme):
+    layers = ('base','veyra','korran')
+
+    def base(self, b, root, section):
+        self.play(b-4,'drone',root,23,.19)
+        self.play(b-2,'horn',root+12,10,.23,-.22)
+        self.play(b,'skin',root+5,4,.46)
+        for i in range(3 if section == 3 else 4):
+            bar = b+4*i
+            for offset, step in [(0,12),(1.5,19),(2.5,12),(3,24)]:
+                self.play(bar+offset,'bow',root+step,1.25,.115+.018*i,.36 if step==19 else -.36)
+        if section != 3:
+            self.play(b+7.5,'skin',root+12,3,.24,.28)
+            for offset, note in [(5,50),(8,57),(11,53 if section != 2 else 55)]:
+                self.play(b+offset,'horn',note,5,.2,.18)
+
+    def veyra(self, b, root, section):
+        self.play(b-3,'bow',root+19,14,.18,-.46)
+        self.play(b+4,'bow',root+24,13,.14,.38)
+        for offset, note, length in [(0,62,5),(3,65,4),(6,69,6),(11,67,4),(13,62,5)]:
+            if section == 3 and offset >= 6:
+                break
+            self.play(b+offset,'reed',note,length,.14,.23)
+            self.play(b+offset,'bell',note,3,.052,-.51)
+
+    def korran(self, b, root, section):
+        for offset, step in [(0,12),(3,19),(6,15),(10,12)]:
+            self.play(b+offset,'horn',root+step,5,.21,-.18)
+        for i in range(2 if section == 3 else 4):
+            bar = b+4*i
+            for offset, step, strength in [(0,5,.57),(1.5,12,.31),(2.5,5,.4)]:
+                self.play(bar+offset,'skin',root+step,2,strength,.17)
+            self.play(bar+3,'iron',root+24,1.5,.12,-.48 if i%2 else .48)
+
+
 class Harvest(Theme):
     accents = (0,2,3.5)
 
@@ -527,6 +562,7 @@ class Charter(Pump):
 if __name__ == '__main__':
     OUTPUT.mkdir(exist_ok=True)
     scores = {
+        'menu': (Overture,72,[26,22,29,24],2000),
         'firstLight': (Harvest,64,[26,26,29,24,26,31,29,24],3001),
         'brokenSignal': (Signal,76,[25,26,25,23,28,26,23,25],3002),
         'spiceWar': (Basin,84,[29,29,25,28,29,32,30,28],3003),

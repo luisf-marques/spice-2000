@@ -75,9 +75,9 @@ function opening(id?: Level['id']) {
   return korranMix(id,'explore') ?? levels.explore
 }
 
-function download(id: Level['id']) {
+function download(id: Level['id'] | 'menu') {
   const controller = new AbortController()
-  const tracks = id === 'nineKeys' ? clanLayers : id === 'witnessStones' ? witnessLayers :
+  const tracks = id === 'menu' ? ['base','veyra','korran'] : id === 'nineKeys' ? clanLayers : id === 'witnessStones' ? witnessLayers :
     id === 'commonMeasure' ? finaleLayers : layers
   const files = Promise.all(tracks.map(async layer => {
     const name = `${id}-${layer}.ogg`
@@ -101,13 +101,89 @@ export function preloadScore(id: Level['id']) {
   return selected
 }
 
-export class Score {
-  private buffers: AudioBuffer[] = []
-  private voices: { source: AudioBufferSourceNode, gain: GainNode }[] = []
-  private mix = levels.explore
-  private playing = false
+class LayeredLoop {
+  protected buffers: AudioBuffer[] = []
+  protected voices: { source: AudioBufferSourceNode, gain: GainNode }[] = []
+  protected mix = levels.explore
+  protected playing = false
   private offset = 0
   private started = 0
+
+  constructor(protected ctx: AudioContext, protected bus: GainNode) {}
+
+  protected setBuffers(decoded: AudioBuffer[]) {
+    if (decoded.some(b => b.numberOfChannels !== 2 || b.length !== decoded[0].length || !b.length))
+      throw new Error('Score layers do not share a stereo loop boundary')
+    this.buffers = decoded
+    if (this.playing) this.start()
+  }
+
+  start() {
+    this.playing = true
+    if (!this.buffers.length || this.voices.length || document.hidden) return
+    this.started = this.ctx.currentTime+.04
+    this.voices = this.buffers.map((buffer,i) => {
+      const source = this.ctx.createBufferSource()
+      const gain = this.ctx.createGain()
+      source.buffer = buffer
+      source.loop = true
+      source.loopEnd = buffer.duration
+      gain.gain.value = 0
+      gain.gain.setTargetAtTime(this.mix[i],this.started,.08)
+      source.connect(gain).connect(this.bus)
+      source.start(this.started,this.offset)
+      return { source,gain }
+    })
+  }
+
+  protected blend(mix: number[], fade: number) {
+    if (mix.every((value,i) => value === this.mix[i])) return
+    this.mix = mix
+    const now = Math.max(this.started,this.ctx.currentTime)
+    this.voices.forEach(({gain},i) => gain.gain.setTargetAtTime(mix[i],now,fade))
+  }
+
+  stop(preserve: boolean, fade = .008) {
+    this.playing = false
+    const now = this.ctx.currentTime
+    if (!preserve) this.offset = 0
+    else if (this.voices[0]?.source.loop)
+      this.offset = (this.offset+Math.max(0,now-this.started))%this.buffers[0].duration
+    for (const {source,gain} of this.voices) {
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setTargetAtTime(0,now,fade)
+      source.stop(now+5*fade)
+      source.onended = () => gain.disconnect()
+    }
+    this.voices = []
+  }
+}
+
+export class MenuScore extends LayeredLoop {
+  private loading?: Promise<void>
+
+  async enter(house?: 'Veyra' | 'Korran') {
+    this.blend([.58,house === 'Veyra' ? .34 : 0,house === 'Korran' ? .38 : 0],.45)
+    this.start()
+    this.loading ??= this.load().catch((error: unknown) => {
+      this.loading = undefined
+      throw error
+    })
+    await this.loading
+  }
+
+  private async load() {
+    const data = await download('menu').files
+    if (!data) throw new Error('Menu music unavailable')
+    this.setBuffers(await Promise.all(data.map(file => this.ctx.decodeAudioData(file))))
+  }
+
+  override stop(preserve: boolean) {
+    super.stop(preserve,.06)
+  }
+}
+
+export class Score extends LayeredLoop {
   private request = 0
   private loaded?: Level['id']
   private mission?: Level['id']
@@ -115,8 +191,6 @@ export class Score {
   private valves: Entity[] = []
   private works?: Entity
   private handover?: AudioBuffer
-
-  constructor(private ctx: AudioContext, private bus: GainNode) {}
 
   async load(id: Level['id']) {
     this.mission = id
@@ -138,35 +212,14 @@ export class Score {
       const decoded = await Promise.all(data.map(file => this.ctx.decodeAudioData(file.slice(0))))
       if (request !== this.request || score !== selected) return
       const handover = id === 'commonMeasure' ? decoded.pop() : undefined
-      if (decoded.some(b => b.numberOfChannels !== 2 || b.length !== decoded[0].length || !b.length))
-        throw new Error('Score layers do not share a stereo loop boundary')
-      this.buffers = decoded
+      this.setBuffers(decoded)
       this.handover = handover
       this.loaded = id
-      if (this.playing) this.start()
     } catch (error) {
       if (request !== this.request || score !== selected) return
       selected = undefined
       throw error
     }
-  }
-
-  start() {
-    this.playing = true
-    if (!this.buffers.length || this.voices.length || document.hidden) return
-    this.started = this.ctx.currentTime+.04
-    this.voices = this.buffers.map((buffer,i) => {
-      const source = this.ctx.createBufferSource()
-      const gain = this.ctx.createGain()
-      source.buffer = buffer
-      source.loop = true
-      source.loopEnd = buffer.duration
-      gain.gain.value = 0
-      gain.gain.setTargetAtTime(this.mix[i],this.started,.08)
-      source.connect(gain).connect(this.bus)
-      source.start(this.started,this.offset)
-      return { source,gain }
-    })
   }
 
   update(intensity: Intensity, units?: readonly Entity[], progress?:number) {
@@ -187,32 +240,17 @@ export class Score {
       for (const [i,valve] of this.valves.entries())
         if (valve.captured && valve.hp > 0) mix[i+1] = intensity === 'combat' ? .24 : .35
     } else if (!korran && units) mix = arrangement(this.mission,units,intensity,progress)
-    if (mix.every((value,i) => value === this.mix[i])) return
-    this.mix = mix
-    const now = Math.max(this.started,this.ctx.currentTime)
     const fade = intensity === 'explore' ? 1.25 : intensity === 'warning' ? .85 : .14
-    this.voices.forEach(({gain},i) => {
-      gain.gain.setTargetAtTime(mix[i],now,fade)
-    })
+    this.blend(mix,fade)
   }
 
-  stop(preserve: boolean) {
-    this.playing = false
+  override stop(preserve: boolean) {
+    super.stop(preserve)
     const now = this.ctx.currentTime
     if (!preserve) {
       this.request++
-      this.offset = 0
       this.mix = opening(this.mission)
-    } else if (this.voices[0]?.source.loop) {
-      this.offset = (this.offset+Math.max(0,now-this.started))%this.buffers[0].duration
     }
-    for (const {source,gain} of this.voices) {
-      gain.gain.cancelScheduledValues(now)
-      gain.gain.setTargetAtTime(0,now,.008)
-      source.stop(now+.04)
-      source.onended = () => gain.disconnect()
-    }
-    this.voices = []
     // Victory ends updates on the capture tick. Read the live objective once,
     // then let the opening melody answer the victory cue without looping.
     if (!preserve) {

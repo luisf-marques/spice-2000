@@ -25,7 +25,8 @@
       opening.querySelector('small').textContent = 'Loading Spice 2000…'
     } else {
       opening.onkeydown = event => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.key === 'Shift') return
+        if (event.target.closest('#audioControls') || event.key === 'Tab' ||
+            event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.key === 'Shift') return
         event.preventDefault()
         opening.close()
       }
@@ -247,7 +248,14 @@
       </div>
     </div>
     <div id="audioControls">
-      <button id="mute" aria-label="Mute sound">Mute</button>
+      <button id="mute" aria-label="Mute sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+          <path class="waves" d="M15 9q3 3 0 6m3-9q6 6 0 12"/>
+          <path class="muted" d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+        <span>Mute</span>
+      </button>
       <input id="volume" type="range" min="0" max="100" value="50" aria-label="Master volume">
       <button id="fullscreen" aria-keyshortcuts="Alt+Enter" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">

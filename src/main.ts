@@ -25,9 +25,40 @@ radarTerrain.getContext('2d')!.scale(artScale,artScale)
 radar.getContext('2d')!.scale(artScale,artScale)
 const overlay = get('overlay')
 const splash = document.querySelector<HTMLDialogElement>('#splash')!
+const controls = get('audioControls')
+const houseIntro = document.querySelector<HTMLDialogElement>('#houseIntro')!
+let menuHouse: 'Veyra' | 'Korran' | undefined
+
+function syncMenuMusic() {
+  if (!document.body.classList.contains('in-menu')) return
+  if (document.hidden || houseIntro.open) audio?.menu.stop(true)
+  else if (audio) {
+    const status = get('audioStatus')
+    status.textContent = ''
+    audio.menu.enter(menuHouse).catch(error => {
+      console.warn('Unable to play the menu score',error)
+      if (document.body.classList.contains('in-menu')) status.textContent = 'Music unavailable'
+    })
+  }
+}
+
+function startMenuAudio() {
+  // A suspended context can stay pending until a trusted gesture.
+  const gestures = new AbortController()
+  const resume = async () => {
+    if (audio?.ctx.state !== 'running') await unlock()
+    if (!audio || audio.ctx.state === 'running') gestures.abort()
+  }
+  for (const event of ['pointerdown','click','keydown'])
+    window.addEventListener(event,resume,{capture:true,signal:gestures.signal})
+  void resume()
+  document.addEventListener('visibilitychange',syncMenuMusic)
+}
+
 function revealHouses() {
   const focusHouse = () => button('veyra').focus({preventScroll:true})
   if (!splash.open) return focusHouse()
+  splash.append(controls,get('fullscreenError'))
   let timer: number | undefined
   if (splash.hasAttribute('data-fullscreen') && document.fullscreenEnabled) {
     const launch = splash.querySelector('button')!
@@ -50,6 +81,8 @@ function revealHouses() {
   }
   splash.addEventListener('close',() => {
     window.clearTimeout(timer)
+    get('console').append(controls)
+    document.body.append(get('fullscreenError'))
     splash.remove()
     focusHouse()
   },{once:true})
@@ -109,6 +142,7 @@ function mapView({grid:{cols,rows,x,y,cell,terrain}}: Level) {
 }
 
 function menu(data: {id?: Level['id']} = {}) {
+  document.body.classList.add('in-menu')
   get('missionBar').hidden = true
   get('intro').hidden = false
   get('missionStatus').hidden = true
@@ -149,12 +183,16 @@ function menu(data: {id?: Level['id']} = {}) {
     select(button(selected.id).disabled ? levels[0] : selected)
   }
   const showHouses = () => {
+    menuHouse = undefined
+    syncMenuMusic()
     document.title = 'Spice 2000'
     get('houses').hidden = false
     get('campaign').hidden = true
     revealHouses()
   }
   const showCampaign = (campaign:typeof veyra) => {
+    menuHouse = campaign.house
+    syncMenuMusic()
     button('replayIntro').hidden = !import.meta.env.VEYRA_INTRO || campaign !== veyra
     get('introError').hidden = true
     if (campaignFor(selected)!==campaign) selected = campaign.levels[0]
@@ -164,8 +202,16 @@ function menu(data: {id?: Level['id']} = {}) {
     button('start').focus({preventScroll:true})
   }
   demo.onchange = refresh
-  button('veyra').onclick = () => playVeyraIntro(false,() => showCampaign(veyra))
-  button('replayIntro').onclick = () => playVeyraIntro(true,() => button('replayIntro').focus())
+  const intro = (replay: boolean) => {
+    playVeyraIntro(replay,() => {
+      if (!replay) return showCampaign(veyra)
+      syncMenuMusic()
+      button('replayIntro').focus()
+    })
+    if (houseIntro.open) syncMenuMusic()
+  }
+  button('veyra').onclick = () => intro(false)
+  button('replayIntro').onclick = () => intro(true)
   button('korran').onclick = () => showCampaign(korran)
   button('backToHouses').onclick = showHouses
   if (data.id) showCampaign(campaignFor(selected))
@@ -449,6 +495,8 @@ class Battlefield {
       this.showOverlay(objectives)
     } else {
       if (this.pendingDeployment) {
+        document.body.classList.remove('in-menu')
+        audio?.menu.stop(false)
         audio?.deploy(this.level.id,this.pendingDeployment==='deploy')
         this.pendingDeployment = undefined
       } else audio?.start('resume')
@@ -977,6 +1025,7 @@ if (!context) {
   message.style.cssText = 'grid-area:1/1/-1/-1;align-self:center;text-align:center;padding:2rem;color:white'
   document.body.replaceChildren(message)
 } else {
+  startMenuAudio()
   renderer = new WebGLRenderer({canvas,context,antialias:true})
   setupInterface()
   menu()
