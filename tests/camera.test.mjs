@@ -10,7 +10,25 @@ await vite.close()
 
 const map = grid(48,30,() => 'sand')
 
-test('panning reaches both opposite corners after a fullscreen resize',() => {
+test('fullscreen fits all four map corners in the available HUD space without stretching',() => {
+  const camera = new MapCamera(map)
+  for (const [w,h] of [[704,346],[2334,1026],[448,282]]) {
+    camera.resize(w,h,true)
+    camera.centerOn(0,0)
+    assert.ok(camera.width<=w+1e-6 && camera.height<=h+1e-6)
+    assert.ok(Math.abs(camera.width-w)<1e-6 || Math.abs(camera.height-h)<1e-6)
+    for (const x of [0,1]) for (const y of [0,1]) {
+      const hit = camera.getWorldPoint(x*camera.width,y*camera.height)
+      assert.ok(Math.abs(hit.x-x*map.cols*width)<1e-6)
+      assert.ok(Math.abs(hit.y-y*map.rows*height)<1e-6)
+    }
+    camera.resize(w,h)
+    assert.equal(camera.width,w)
+    assert.equal(camera.height,h)
+  }
+})
+
+test('panning reaches both opposite corners after a window resize',() => {
   const camera = new MapCamera(map)
   for (const [w,h] of [[1280,900],[2560,1080],[1920,1080],[1280,900]]) {
     camera.resize(w,h)

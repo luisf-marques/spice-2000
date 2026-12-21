@@ -58,9 +58,15 @@ export class BattlefieldView {
   }
 
   resize() {
-    const {clientWidth:w,clientHeight:h} = this.host
-    if (!w || !h) return
-    this.camera.resize(w,h)
+    const {clientWidth,clientHeight} = this.host
+    if (!clientWidth || !clientHeight) return
+    const fullscreen = !!document.fullscreenElement
+    this.camera.resize(clientWidth,clientHeight,fullscreen)
+    const {width:w,height:h} = this.camera
+    for (const canvas of [this.renderer.domElement,this.overlay.canvas]) {
+      canvas.style.width = fullscreen ? `${w}px` : ''
+      canvas.style.height = fullscreen ? `${h}px` : ''
+    }
     this.density = window.devicePixelRatio
     const ratio = Math.min(this.density,2,this.renderer.capabilities.maxTextureSize/Math.max(w,h),
       Math.sqrt(8388608/(w*h)))

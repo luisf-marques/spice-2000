@@ -27,7 +27,13 @@ export class MapCamera {
       a>=x && a<=x+width && b>=y && b<=y+height}
   }
 
-  resize(width:number,height:number) {
+  resize(width:number,height:number,fitMap=false) {
+    if (fitMap) {
+      const mapWidth = this.grid.cols*W, mapHeight = this.grid.rows*H
+      const scale = Math.min(width/mapWidth,height/mapHeight)
+      width = mapWidth*scale
+      height = mapHeight*scale
+    }
     this.width = width
     this.height = height
     const camera = this.lens

@@ -49,6 +49,7 @@ body:has(#overlay:not([hidden])) #missionBar { visibility: hidden }
 }
 #panel, #commands { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px }
 #panel { flex: none }
+#commandList { display: contents }
 .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--aqua); font: bold 13px monospace; letter-spacing: .14em }
 .panel-head b { display: flex; gap: 5px; align-items: center; text-shadow: 0 2px 2px #000 }
 .panel-head img { width: 28px; filter: drop-shadow(0 2px 1px #000) }
@@ -137,6 +138,32 @@ button:disabled { opacity: .6; cursor: default }
 #radar { display: block; width: 100%; outline: 1px solid #627b74; cursor: crosshair }
 #map { position: absolute; inset: 0; overflow: hidden; cursor: crosshair; outline: none }
 #map canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100% }
+:root:fullscreen body {
+  display: grid; grid-template-columns: minmax(0,1fr) var(--rail);
+  grid-template-rows: auto minmax(0,1fr); gap: 6px; padding: 6px;
+}
+:root:fullscreen #missionBar {
+  position: static; grid-area: 1 / 1; max-width: none; justify-content: space-evenly;
+}
+:root:fullscreen #map {
+  position: relative; grid-area: 2 / 1; background: #080f12;
+}
+:root:fullscreen #map canvas { margin: auto }
+:root:fullscreen #console {
+  position: static; grid-area: 1 / 2 / -1 / 3; max-height: none; overflow: hidden;
+}
+:root:fullscreen #panel {
+  flex: 1; min-height: 0; grid-template-rows: auto auto auto minmax(0,1fr);
+}
+:root:fullscreen #commandList {
+  grid-row: 4; display: grid; align-content: start; gap: 5px;
+  overflow-y: auto; scrollbar-width: thin; grid-template-columns: minmax(0,1fr);
+}
+:root:fullscreen #audioControls { flex: none }
+:root:fullscreen #audioStatus:not(:empty) {
+  position: fixed; bottom: 8px; right: calc(var(--rail) + 12px);
+  background: #10252af5; padding: 4px;
+}
 #objectives { display: flex; align-items: center; justify-content: center; gap: 6px }
 #outcome {
   position: absolute; top: 6%; left: 50%; transform: translateX(-50%); pointer-events: none;

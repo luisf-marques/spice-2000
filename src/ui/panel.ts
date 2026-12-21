@@ -95,6 +95,7 @@ export function bindPanel(issue: (action: Action, append: boolean) => void, grou
     el.onpointerdown = hide
   }
   panel.parentElement!.onscroll = hide
+  get('commandList').onscroll = hide
   toggle.onclick = () => {
     const compact = document.body.classList.toggle('compact')
     toggle.setAttribute('aria-expanded',String(!compact))
