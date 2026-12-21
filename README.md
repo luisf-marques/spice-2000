@@ -2,6 +2,7 @@
 
 <h2 align="center"><a href="https://luisf-marques.github.io/spice-2000/">▶ Play in your browser</a> · <a href="https://luisf-marques.github.io/spice-2000/?fullscreen=1">⛶ Play in fullscreen</a></h2>
 <p align="center"><strong>Two playable houses · Two campaigns · 18 missions</strong><br>Choose a house and play its nine missions in order, or jump to any mission in Demo mode.</p>
+<p align="center"><a href="https://github.com/sponsors/luisf-marques"><strong>♥ Sponsor Spice 2000 on GitHub</strong></a></p>
 
 Spice 2000 is a single-player, real-time strategy game about two cities fighting to keep their pumps running. House Veyra needs the Water Road open to save Ilyen. House Korran needs the tolls to buy fuel for Cinder Reach. Command either side of the same conflict.
 
