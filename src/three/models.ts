@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { capacity, height, isBuilding, siteSize, vehicles, width } from '../data/rules'
 import type { Entity } from '../sim/entity'
+import { liveries, type Faction } from './livery'
 
 type Kind = Entity['kind']
 const sides = [-1, 1]
@@ -129,20 +130,21 @@ class Parts {
   }
 }
 
-function assemble(kind: Kind, hostile: boolean) {
+function assemble(kind: Kind, faction: Faction, industrial: boolean) {
   const root = new THREE.Group()
   const body = new Parts(), lights = new Parts(), busy = new Parts(), detail = new Parts()
-  const paint = hostile ? 0xcc3026 : 0x008a80
-  const trim = hostile ? 0xff7540 : 0x51efcd
-  const shell = hostile ? 0x635962 : 0xe2cfaa
-  const lamp = hostile ? 0xff4d26 : 0x8bfff5
+  const { paint, trim, shell, lamp } = liveries[faction]
+  const korran = faction === 'korran', meridian = faction === 'meridian'
 
-  // A swept ivory fairing versus two separated red armor plates. Model these
-  // in the main batch so the house remains recognizable at map scale.
+  // Keep house silhouettes in the main batch, even at low detail.
   function fairings(target: Parts, x: number, y: number, offset: number, length: number) {
     for (const s of sides) {
       const z = s * offset
-      if (hostile) {
+      if (meridian) {
+        target.plate(paint, x, y + .04, z, length, .112, .149)
+        for (const end of sides)
+          target.block(trim, x + end * length * .12, y + .1, z, .034, .014, .133)
+      } else if (korran) {
         target.block(rubber, x, y, z, length, .104, .128)
         for (const end of sides)
           target.block(paint, x + end * length * .26, y + .067, z, length * .419, .079, .135, 0, 0, end * .17)
@@ -153,13 +155,13 @@ function assemble(kind: Kind, hostile: boolean) {
     }
   }
 
-  // Veyra wings and Korran pincers share a central gold diamond.
+  // Wings, pincers or ledger bars framing a central gold diamond.
   function insignia(target: Parts, x: number, y: number, z: number, size: number) {
     target.block(iron, x, y, z, size, size * .06, size * .68)
     target.block(brass, x, y + size * .055, z, size * .24, size * .06, size * .24, 0, Math.PI / 4)
     for (const s of sides) {
-      target.block(trim, x + s * size * .26, y + size * .055, z, size * .38, size * .065, size * .11, 0, s * .59)
-      if (hostile) target.block(ivory, x + s * size * .39, y + size * .05, z - size * .13,
+      target.block(trim, x + s * size * .26, y + size * .055, z, size * .38, size * .065, size * .11, 0, meridian ? Math.PI / 2 : s * .59)
+      if (korran) target.block(ivory, x + s * size * .39, y + size * .05, z - size * .13,
         size * .1, size * .06, size * .25, 0, s * .46)
     }
   }
@@ -210,7 +212,10 @@ function assemble(kind: Kind, hostile: boolean) {
       soldier.plate(paint, x, .31, z, .16, .108, .198)
       soldier.block(shell, x - .093, .29, z, .075, .153, .14)
       soldier.drum(rubber, x, .396, z, .079, .08, 'y', 8)
-      if (hostile) {
+      if (meridian) {
+        soldier.drum(paint, x, .45, z, .117, .102, 'y', 6, .77)
+        soldier.block(trim, x, .502, z, .043, .018, .155)
+      } else if (korran) {
         soldier.block(rubber, x, .443, z, .176, .093, .198)
         for (const s of sides) soldier.block(paint, x, .49, z + s * .055, .176, .038, .072)
       } else {
@@ -225,7 +230,7 @@ function assemble(kind: Kind, hostile: boolean) {
       detail.block(rubber, x, .206, z, .166, .038, .173)
       detail.block(steel, x + .087, .208, z, .018, .028, .048)
       for (const s of sides) {
-        soldier.block(paint, x + .012, .324, z + s * .098, .14, .106, .074, 0, 0, hostile ? 0 : -.48)
+        soldier.block(paint, x + .012, .324, z + s * .098, .14, .106, .074, 0, 0, korran ? 0 : -.48)
         detail.block(shell, x + .017, .339, z + s * .103, .106, .043, .061, 0, 0, -.38)
         detail.block(trim, x + .014, .365, z + s * .103, .028, .01, .058, 0, 0, -.38)
         detail.drum(iron, x, .425, z + s * .096, .032, .022, 'z', 6)
@@ -266,12 +271,126 @@ function assemble(kind: Kind, hostile: boolean) {
     detail.fit(upper, 'fine')
   }
 
+  function trackedHull() {
+    const belt = new Parts()
+    body.plate(shell, 0, .23, 0, .84, .19, .61)
+    for (const s of sides) {
+      const z = s * .309
+      body.plate(rubber, 0, .13, z, .9, .247, .19)
+      body.block(paint, 0, .256, z, .84, .044, .193)
+      for (let i = -2; i <= 2; i++) {
+        body.drum(iron, i * .166, .129, z, .088, .209, 'z', 8)
+        detail.drum(brass, i * .166, .129, z, .046, .22, 'z', 6)
+      }
+      for (let i = -4; i <= 4; i++)
+        belt.block(steel, i * .082, .281, z, .036, .02, .197)
+      lights.block(ivory, .421, .249, s * .156, .019, .061, .112)
+    }
+    belt.fit(root, 'treads')
+  }
+
+  // Folding workshops and gun carriages use the same chassis and hydraulic feet.
+  function mobilePlant() {
+    trackedHull()
+    const forge = kind === 'forge'
+    for (const s of sides) {
+      const arm = new Parts()
+      for (const t of sides) {
+        arm.block(steel, t * .29, .203, s * .096, .094, .084, .278)
+        arm.drum(brass, t * .29, .146, s * .202, .055, .195)
+        arm.plate(rubber, t * .29, .047, s * .202, .174, .08, .142)
+      }
+      if (forge) {
+        arm.plate(paint, 0, .299, s * .139, .81, .121, .241)
+        arm.block(brass, 0, .368, s * .236, .632, .024, .032)
+        for (let i = -2; i <= 2; i++)
+          arm.block(iron, i * .121, .374, s * .114, .064, .032, .13)
+      }
+      arm.fit(root, 'outrigger', 0, 0, s * (forge ? .243 : .217))
+    }
+    if (forge) {
+      body.plate(iron, -.104, .422, 0, .556, .244, .515)
+      body.plate(paint, -.104, .566, 0, .588, .077, .518)
+      insignia(body, -.096, .616, 0, .349)
+      for (const s of sides) {
+        stack(-.326, s * .216, .715, .088)
+        body.block(brass, .194, .398, s * .212, .086, .211, .074)
+        busy.block(spice, .21, .426, s * .133, .039, .088, .086)
+      }
+      const ramp = new Parts()
+      ramp.block(iron, .211, 0, 0, .422, .043, .365)
+      for (let i = 0; i < 6; i++)
+        ramp.block(i === 5 ? brass : steel, .039 + i * .068, .027, 0, .036, .022, .35)
+      ramp.fit(root, 'ramp', .238, .311)
+    } else {
+      body.drum(iron, 0, .327, 0, .261, .142, 'y', 8)
+      const mount = new THREE.Group(), cheeks = new Parts()
+      mount.name = 'mount'
+      root.add(mount)
+      cheeks.drum(steel, 0, -.149, 0, .143, .263, 'y', 8)
+      cheeks.drum(brass, 0, -.132, 0, .158, .048, 'y', 8)
+      cheeks.plate(paint, -.098, 0, 0, .374, .181, .42)
+      for (const s of sides) {
+        cheeks.block(shell, .085, .022, s * .148, .109, .256, .212, 0, s * .4, .31)
+        cheeks.block(brass, .119, .14, s * .148, .096, .038, .217, 0, s * .4)
+      }
+      cheeks.fit(mount)
+      weapon(mount, .614, 0, .056)
+    }
+  }
+
+  function breachSled() {
+    trackedHull()
+    body.plate(iron, -.162, .391, 0, .548, .163, .394)
+    const bolt = new Parts()
+    bolt.drum(brass, .134, .46, 0, .041, 1.008, 'x', 6)
+    for (const s of sides) {
+      bolt.block(steel, .145, .446, s * .093, 1.109, .084, .059)
+      bolt.block(paint, .235, .501, s * .093, .743, .053, .063)
+      bolt.block(rubber, .662, .45, s * .093, .094, .164, .09)
+      const spade = new Parts()
+      spade.block(iron, -.105, 0, 0, .27, .067, .094)
+      spade.block(brass, -.213, 0, 0, .066, .133, .221)
+      spade.fit(root, 'spade', -.279, .263, s * .287)
+      body.block(paint, -.264, .5, s * .262, .216, .239, .067, s * -.27, 0, .45)
+      body.block(brass, -.303, .605, s * .289, .224, .042, .068, s * -.27, 0, .45)
+      body.drum(shell, -.131, .393, s * .231, .094, .512, 'x')
+      body.drum(brass, -.209, .393, s * .231, .099, .072, 'x')
+    }
+    bolt.fit(root, 'gun')
+  }
+
+  function hauler() {
+    trackedHull()
+    body.plate(glass, .269, .372, 0, .271, .143, .403)
+    body.plate(paint, .253, .46, 0, .301, .064, .438)
+    insignia(body, .253, .498, 0, .214)
+    const trailer = new THREE.Group(), hopper = new Parts(), load = new Parts(), rotor = new Parts()
+    trailer.name = 'trailer'
+    root.add(trailer)
+    hopper.plate(rubber, -.199, .324, 0, .524, .079, .568)
+    for (const s of sides) {
+      hopper.block(paint, -.199, .407, s * .258, .514, .148, .066, s * -.34)
+      hopper.block(steel, -.199 + s * .229, .405, 0, .064, .122, .461)
+      body.block(brass, .412, .223, s * .237, .296, .065, .07, 0, 0, -.41)
+    }
+    hopper.fit(trailer)
+    load.plate(spice, 0, .066, 0, .42, .132, .42)
+    load.drum(brass, 0, .139, 0, .15, .079, 'y', 6, .36)
+    load.fit(trailer, 'cargo', -.199, .362, 0)
+    rotor.drum(iron, 0, 0, 0, .11, .665, 'z')
+    for (let i = -3; i <= 3; i++)
+      rotor.block(i % 2 ? brass : steel, 0, 0, i * .094, .261, .067, .069, 0, 0, i * .85)
+    rotor.fit(root, 'drill', .554, .16, 0)
+  }
+
   function vehicle() {
     const mining = kind === 'crawler', siege = kind === 'rover', truck = kind === 'truck'
+    const escort = kind === 'escortRig'
     const tracked = mining || siege || kind === 'carrier'
-    const length = mining || truck || kind === 'carrier' ? .94 : siege ? .87 : kind === 'guard' ? .68 : .74
-    const axle = tracked ? .326 : .278
-    const wheels = truck ? [-.332, -.039, .293] : [-.246, .246]
+    const length = mining || truck || escort || kind === 'carrier' ? .94 : siege ? .87 : kind === 'guard' ? .68 : .74
+    const axle = tracked || escort ? .326 : .278
+    const wheels = truck || escort ? [-.332, -.039, .293] : [-.246, .246]
     const belt = new Parts()
     body.plate(iron, 0, .152, 0, length, .148, axle * 2)
     body.plate(shell, 0, .248, 0, length, .132, axle * 2 + .012)
@@ -310,6 +429,24 @@ function assemble(kind: Kind, hostile: boolean) {
         detail.block(shell, x, .309, s * axle, .154, .024, .125)
       }
       hubs.fit(root, 'fineAxle', x, .14, 0)
+    }
+    if (escort) {
+      body.plate(iron, -.13, .408, 0, .566, .199, .442)
+      body.plate(paint, -.16, .528, 0, .517, .098, .49)
+      insignia(body, -.16, .585, 0, .326)
+      body.plate(glass, .284, .35, 0, .284, .085, .482)
+      for (const s of sides) {
+        body.block(steel, .436, .225, s * .215, .084, .168, .418, 0, s * .2)
+        body.block(brass, .482, .248, s * .215, .022, .04, .412, 0, s * .2)
+        // Raised split shields leave the gun channel and front axle exposed.
+        body.plate(shell, -.099, .391, s * axle, .688, .168, .214)
+        body.block(paint, -.103, .494, s * axle, .661, .079, .179, 0, 0, -.138)
+        body.block(trim, -.204, .55, s * axle, .053, .027, .18, 0, 0, -.138)
+        body.drum(brass, -.349, .471, s * .174, .041, .299, 'y', 8)
+        lights.drum(lamp, -.349, .626, s * .174, .038, .042, 'y', 8)
+      }
+      weapon(root, .6, .45, .04)
+      return
     }
     if (truck) {
       body.plate(glass, .296, .418, 0, .305, .192, .51)
@@ -399,6 +536,10 @@ function assemble(kind: Kind, hostile: boolean) {
       }
     } else if (kind === 'raider') {
       for (const s of sides) body.block(paint, -.28, .415, s * .203, .154, .266, .061, 0, 0, .49)
+      if (industrial) for (const s of sides) {
+        body.block(brass, .199, .409, s * .192, .438, .046, .063, 0, s * .2)
+        body.drum(paint, .34, .38, s * .12, .052, .193, 'x', 8, .65)
+      }
     } else {
       body.block(glass, .216, .384, 0, .143, .069, .296, 0, 0, -.32)
     }
@@ -443,9 +584,9 @@ function assemble(kind: Kind, hostile: boolean) {
     body.block(paint, 0, h + .177, z, w + .29, .118, .158)
     for (const s of sides) {
       const x = s * (w / 2 + .075)
-      body.block(hostile ? rubber : ivory, x, .203 + h / 2, z + .09, .087, h + .087, .083,
-        0, 0, hostile ? 0 : s * .155)
-      body.block(hostile ? paint : trim, x, h + .218, z + .065, .164, .092, .175)
+      body.block(korran ? rubber : ivory, x, .203 + h / 2, z + .09, .087, h + .087, .083,
+        0, 0, korran ? 0 : s * .155)
+      body.block(korran ? paint : trim, x, h + .218, z + .065, .164, .092, .175)
     }
     busy.block(brass, 0, h + .195, z + .085, w * .52, .05, .021)
     const shutter = new Parts()
@@ -476,16 +617,176 @@ function assemble(kind: Kind, hostile: boolean) {
     body.plate(iron, 0, .064, 0, size * .98, .128, size * .98)
     body.plate(sand, 0, .136, 0, size * .947, .039, size * .947)
     for (const s of sides) for (const t of sides) {
-      body.block(hostile ? rubber : ivory, s * size * .351, .162, t * size * .415,
+      body.block(korran ? rubber : ivory, s * size * .351, .162, t * size * .415,
         size * .165, .064, size * .073, 0, s * t * .37)
       body.block(paint, s * size * .349, .197, t * size * .415,
         size * .125, .029, size * .044, 0, s * t * .37)
     }
   }
 
+  function flywheel(x: number, y: number, z: number, r: number) {
+    const rotor = new Parts()
+    for (let i = 0; i < 12; i++) {
+      const a = i * tau / 12
+      rotor.block(i % 3 ? steel : brass, r * Math.cos(a), r * Math.sin(a), 0,
+        r * .19, r * .56, .111, 0, 0, a)
+      if (i % 2 === 0)
+        rotor.block(paint, r * .51 * Math.cos(a), r * .51 * Math.sin(a), 0,
+          r * .91, r * .18, .076, 0, 0, a)
+    }
+    rotor.drum(brass, 0, 0, 0, r * .28, .17, 'z', 8)
+    rotor.fit(root, 'fan', x, y, z)
+  }
+
+  function reservoir(x: number, y: number, z: number, r: number, length: number) {
+    body.drum(shell, x, y, z, r, length, 'x', 14)
+    for (const s of sides) {
+      body.drum(paint, x + s * length * .35, y, z, r * 1.04, length * .19, 'x')
+      body.drum(brass, x + s * length * .46, y, z, r * 1.055, .035, 'x')
+      body.drum(steel, x + s * length * .5, y, z, r * .73, .052, 'x')
+    }
+    body.block(iron, x, y - r * .76, z, length * .79, r * .63, r * 1.76)
+  }
+
+  function ironworks() {
+    switch (kind) {
+      case 'gantry': {
+        body.plate(rubber, 0, .247, 0, 1.634, .19, 1.56)
+        for (const s of sides) {
+          body.block(paint, s * .67, .83, -.14, .28, 1.34, .59, 0, 0, s * .13)
+          body.block(steel, s * .43, .368, 0, .113, .08, 1.54)
+          stack(s * .746, -.651, 1.035, .141)
+          flywheel(s * .622, .798, .193, .224)
+          lights.block(lamp, s * .716, 1.605, .171, .193, .094, .065)
+        }
+        body.plate(shell, 0, 1.503, -.143, 1.81, .262, .623)
+        body.block(brass, 0, 1.515, .176, 1.64, .064, .035)
+        insignia(body, 0, 1.65, -.146, .487)
+        const hammer = new Parts()
+        hammer.drum(steel, 0, .347, 0, .107, .72)
+        hammer.plate(paint, 0, 0, 0, .558, .243, .511)
+        hammer.block(brass, 0, -.114, 0, .436, .108, .42)
+        hammer.fit(root, 'hammer', 0, .879, -.077)
+        break
+      }
+      case 'hq':
+        body.plate(iron, 0, .439, 0, 2.46, .589, 2.265)
+        body.plate(shell, 0, .81, -.336, 2.22, .514, 1.452)
+        body.plate(glass, 0, 1.137, -.364, 1.854, .224, 1.359)
+        body.plate(paint, 0, 1.296, -.394, 2.007, .141, 1.511)
+        insignia(body, 0, 1.394, -.393, 1.16)
+        for (const s of sides) {
+          stack(s * 1.098, -.919, 1.59, .243)
+          stack(s * 1.134, -.386, 1.302, .168)
+          body.plate(paint, s * .913, .771, .693, .684, .436, 1.11)
+          flywheel(s * .925, .769, 1.253, .316)
+          lights.block(lamp, s * .925, 1.004, .606, .418, .029, .128)
+        }
+        bay(1.109, .817, .639)
+        break
+      case 'wind':
+        body.plate(shell, 0, .401, -.091, 1.635, .502, 1.214)
+        reservoir(0, .742, -.491, .279, 1.473)
+        for (const s of sides) {
+          body.block(iron, s * .437, .743, .137, .207, 1.162, .292)
+          body.drum(paint, s * .437, 1.166, .319, .194, .404, 'z')
+          flywheel(s * .437, 1.166, .553, .399)
+          lights.block(lamp, s * .437, .459, .524, .526, .076, .044)
+        }
+        break
+      case 'vault':
+        for (const s of sides) reservoir(0, .404, s * .207, .188, .79)
+        body.block(brass, 0, .586, 0, .169, .051, .686)
+        lights.block(lamp, 0, .624, 0, .107, .028, .18)
+        break
+      case 'refinery':
+        body.plate(iron, 0, .378, 0, 1.698, .449, 1.485)
+        for (const s of sides) {
+          reservoir(-.226, .81, s * .321, .288, 1.113)
+          stack(.591, -.235 + s * .343, 1.281 - s * .16, .203)
+        }
+        flywheel(.586, .599, .72, .269)
+        bay(.738, .58, .382)
+        break
+      case 'barracks':
+        for (const s of sides) {
+          const x = s * .465
+          body.plate(shell, x, .449, -.079, .846, .602, 1.581)
+          body.block(paint, x, .731, -.079, .566, .138, 1.547)
+          cooler(x, .819, -.462, .197)
+          body.block(iron, x, .369, .733, .376, .417, .064)
+          lights.block(lamp, x, .611, .729, .387, .055, .048)
+          body.block(steel, x, .191, .827, .402, .056, .269, .257)
+        }
+        insignia(body, 0, .834, .167, .603)
+        break
+      case 'mast':
+        body.plate(shell, 0, .324, 0, 1.569, .355, 1.343)
+        for (const s of sides) {
+          body.block(paint, s * .383, .978, 0, .207, 1.481, .314, 0, 0, s * .355)
+          stack(s * .66, -.41, .881, .123)
+          cooler(s * .412, .524, .39, .194)
+        }
+        dish(0, 1.592, 0, .488)
+        body.drum(steel, 0, 1.862, 0, .034, .672)
+        lights.drum(lamp, 0, 2.203, 0, .066, .101)
+        break
+      case 'barrier':
+        for (const s of sides) {
+          body.block(shell, s * .215, .336, 0, .218, .412, .816, 0, 0, s * .292)
+          body.block(paint, s * .162, .54, 0, .218, .073, .8)
+        }
+        body.block(brass, 0, .544, 0, .558, .071, .141)
+        break
+      default: return false
+    }
+    return true
+  }
+
   function building() {
     base(isBuilding(kind) ? siteSize(kind) : ['hq','depot','eastHQ','bunker'].includes(kind) ? 3 : 2)
+    if ((industrial || kind === 'gantry') && ironworks()) return
     switch (kind) {
+      case 'reclaimer': {
+        body.plate(iron, 0, .397, .076, 1.719, .493, 1.452)
+        body.plate(rubber, 0, .657, .193, 1.25, .054, 1.013)
+        body.plate(shell, 0, .785, -.517, 1.528, .479, .428)
+        body.block(paint, 0, 1.041, -.517, 1.512, .065, .309)
+        insignia(body, 0, 1.085, -.517, .45)
+        for (const s of sides) {
+          stack(s * .64, -.595, 1.413, .158)
+          body.block(paint, s * .661, .737, .189, .183, .524, 1.083, 0, 0, -s * .42)
+          body.block(brass, s * .787, .971, .189, .192, .084, 1.13)
+          body.block(shell, s * .337, .446, .802, .631, .278, .089)
+          lights.block(lamp, s * .337, .467, .852, .465, .064, .018)
+          const roller = new Parts()
+          roller.drum(iron, 0, 0, 0, .19, 1.012, 'z')
+          for (let i = -2; i <= 2; i++) {
+            const z = i * .195 + s * .044
+            roller.drum(steel, 0, 0, z, .235, .088, 'z', 8)
+            roller.block(brass, 0, 0, z, .567, .128, .088, 0, 0, i * .74)
+          }
+          roller.fit(root, 'crusher', s * .263, .747, .183)
+        }
+        break
+      }
+      case 'motorPool':
+        body.plate(iron, 0, .472, -.064, 1.685, .649, 1.462)
+        body.plate(shell, 0, .867, -.064, 1.786, .168, 1.53)
+        body.plate(paint, 0, .98, -.079, .854, .109, 1.519)
+        insignia(body, 0, 1.05, .275, .668)
+        for (const s of sides) {
+          cooler(s * .23, 1.048, -.459, .183)
+          body.block(rubber, s * .636, .971, -.075, .348, .08, 1.357)
+          for (let i = -2; i <= 2; i++) {
+            body.block(steel, s * .636, 1.015, -.075 + i * .262, .309, .082, .197, .29)
+            detail.block(brass, s * .636, 1.072, -.075 + i * .262, .19, .026, .034)
+          }
+          body.block(paint, s * .842, .654, .526, .139, 1.016, .307)
+          lights.block(lamp, s * .842, 1.18, .526, .107, .045, .197)
+        }
+        bay(.737, 1.155, .618)
+        break
       case 'hangar': {
         body.plate(iron, 0, .39, 0, 1.69, .49, 1.48)
         body.plate(shell, 0, .65, 0, 1.78, .16, 1.61)
@@ -828,7 +1129,7 @@ function assemble(kind: Kind, hostile: boolean) {
         body.drum(steel, .336, .95, -.332, .057, .181, 'y', 8)
         for (const s of sides) {
           const x = .508 + s * .172
-          body.block(hostile ? rubber : ivory, x, .791, .093, .235, .054, .884)
+          body.block(korran ? rubber : ivory, x, .791, .093, .235, .054, .884)
           for (let i = -1; i <= 1; i++) detail.drum(iron, x, .88, i * .274, .079, .036, 'z', 8)
           stack(x, -.534, 1.394 + s * .144, .158)
           body.drum(brass, x, .88, -.038, .065, .915, 'z')
@@ -941,8 +1242,11 @@ function assemble(kind: Kind, hostile: boolean) {
   }
 
   if (kind === 'rifle' || kind === 'rocket' || kind === 'engineer') squad()
+  else if (kind === 'forge' || kind === 'wagon') mobilePlant()
+  else if (kind === 'sled') breachSled()
+  else if (industrial && kind === 'crawler') hauler()
   else if (kind === 'guard' || kind === 'lancer' || kind === 'raider' || kind === 'crawler' ||
-           kind === 'rover' || kind === 'truck' || kind === 'carrier') vehicle()
+           kind === 'rover' || kind === 'truck' || kind === 'carrier' || kind === 'escortRig') vehicle()
   else building()
   body.fit(root)
   detail.fit(root, 'fine')
@@ -951,14 +1255,60 @@ function assemble(kind: Kind, hostile: boolean) {
   return root
 }
 
-export function model(kind: Kind, hostile: boolean): THREE.Group {
-  const key = `${kind}:${hostile}`
-  if (!templates.has(key)) templates.set(key, assemble(kind, hostile))
+export function wreckModel() {
+  const scrap = new Parts(), group = new THREE.Group()
+  scrap.plate(rubber, 0, .059, 0, .656, .102, .436)
+  scrap.block(iron, -.026, .116, -.082, .528, .109, .312, -.247, .13, .207)
+  scrap.block(0xa7512d, .044, .204, -.103, .387, .036, .195, -.247, .13, .207)
+  scrap.block(steel, -.149, .146, .168, .348, .066, .142, .51, -.564, -.35)
+  scrap.drum(rubber, .237, .146, .166, .128, .104, 'z', 9)
+  scrap.drum(brass, .237, .146, .166, .071, .111, 'z', 8)
+  scrap.drum(iron, -.282, .063, .297, .099, .091, 'y', 9)
+  scrap.fit(group)
+  return group
+}
+
+export function model(kind: Kind, paint: Faction | boolean, movingForge = true): THREE.Group {
+  const faction = typeof paint === 'boolean' ? paint ? 'korran' : 'veyra' : paint
+  const industrial = faction === 'korran' && movingForge
+  const key = `${kind}:${faction}:${industrial}`
+  if (!templates.has(key)) templates.set(key, assemble(kind, faction, industrial))
   const group = templates.get(key)!.clone()
+  if (kind === 'forge' || kind === 'wagon') unfold(group, kind, 1, 0)
   group.traverse(part => {
     if (part.name === 'busy' || part.name === 'cargo' || part.name === 'upgrade') part.visible = false
   })
   return group
+}
+
+export function heading(angle: number) {
+  // Simulation aim uses the legacy non-square tile aspect.
+  return Math.atan2(Math.sin(angle) * width, Math.cos(angle) * height)
+}
+
+export function extension(u: Entity, reducedMotion: boolean) {
+  if (!u.transition || reducedMotion) return u.packed ? 0 : 1
+  const left = THREE.MathUtils.smoothstep(u.transition.ticks, 0, 80)
+  return u.transition.toPacked ? left : 1 - left
+}
+
+// Use a single articulated template so a reused vehicle cannot retain a stale form.
+function unfold(group: THREE.Group, kind: Kind, open: number, swivel: number) {
+  group.scale.setScalar(kind === 'forge' ? 1 + .75 * open : 1)
+  for (const part of group.children) {
+    if (part.name === 'outrigger') {
+      part.position.y = .118 * (1 - open)
+      part.position.z = Math.sign(part.position.z) * (.094 + open * (kind === 'forge' ? .149 : .123))
+    } else if (part.name === 'ramp') part.rotation.z = 1.27 - open * 2.07
+    else if (part.name === 'mount') {
+      part.position.y = .412 + .209 * open
+      part.rotation.y = swivel * open
+      part.scale.x = .794 + .206 * open
+      const gun = part.getObjectByName('gun')!
+      gun.scale.x = .165 + .835 * open
+      gun.visible = open > 0
+    }
+  }
 }
 
 // Measure travel on the entity rather than the pooled model. Turning in place
@@ -985,13 +1335,22 @@ export function animateModel(group: THREE.Group, u: Entity, time: number, fine =
   const mining = u.harvestActivity === 'drill'
   const yaw = mining && u.field !== undefined && u.field !== u.p
     ? -Math.atan2(u.grid.y(u.field) - u.grid.y(u.p), u.grid.x(u.field) - u.grid.x(u.p))
-    : -Math.atan2(Math.sin(u.angle) * width, Math.cos(u.angle) * height)
+    : -heading(u.angle)
   const health = u.hp / u.max
-  const skin = u.hit > 0 ? impact : health < .3 ? wrecked : health < .62 ? scarred : !u.powered ? offline : normal
-  const recoil = u.weapon && !reducedMotion ? Math.max(0, 1 - (vehicles[u.weapon].cooldown - u.cooldown) / .22) : 0
+  const skin = u.hit > 0 ? impact : health < .3 ? wrecked : health < .62 ? scarred : !u.powered && !u.packed ? offline : normal
+  const reload = u.weapon === 'burst' && u.barrel ? .15 : u.weapon ? vehicles[u.weapon].cooldown : 0
+  const recoil = u.cooldown > 0 && reload && !reducedMotion ? THREE.MathUtils.clamp(1 - (reload - u.cooldown) / .22, 0, 1) : 0
   const phase = distance * tau * 2
   group.rotation.y = u.mobile ? yaw : 0
-  group.scale.y = u.job?.construction ? .08 + .92 * u.job.progress : u.covered ? .77 : 1
+  if (u.convertible) {
+    const open = extension(u, reducedMotion)
+    const facing = u.transition && !u.transition.toPacked ? u.transition.angle : u.facing
+    const base = u.kind === 'wagon' ? -heading(facing) : 0
+    const delta = Math.atan2(Math.sin(yaw - base), Math.cos(yaw - base))
+    group.rotation.y = base + delta * (1 - open)
+    unfold(group, u.kind, open, u.transition && !u.transition.toPacked ? 0 : delta)
+  }
+  group.scale.y = group.scale.x * (u.job?.construction ? .08 + .92 * u.job.progress : u.covered ? .77 : 1)
   group.traverse(part => {
     if (part.name.startsWith('fine')) part.visible = fine
     if (part instanceof THREE.Mesh && part.material !== lit) part.material = skin
@@ -1000,7 +1359,17 @@ export function animateModel(group: THREE.Group, u: Entity, time: number, fine =
       case 'busy': part.visible = producing && (reducedMotion || time % .56 < .4); break
       case 'upgrade': part.visible = u.upgraded; break
       case 'aim': part.rotation.y = yaw; break
+      case 'spade': part.rotation.z = u.brace ? .95 * (reducedMotion ? 1 : Math.min(1, u.brace * 2)) : 0; break
+      case 'hammer': part.position.y = online && !reducedMotion ? .879 - .276 * Math.sin(time * 3) ** 8 : .879; break
+      case 'trailer': {
+        const direction = moving && u.next !== undefined
+          ? Math.atan2(u.grid.y(u.next) - u.grid.y(u.p), u.grid.x(u.next) - u.grid.x(u.p)) : -yaw
+        part.rotation.y = -.28 * Math.sin(direction + yaw)
+        part.rotation.z = moving ? .052 * Math.sin(phase) : 0
+        break
+      }
       case 'scan': part.rotation.y = online && !reducedMotion ? time * .79 : 0; break
+      case 'crusher': part.rotation.z = online && !reducedMotion ? Math.sign(part.position.x) * time * 2.4 : 0; break
       case 'kite': {
         const flight = online && !reducedMotion
         part.position.set(flight ? .124 * Math.sin(time) : 0, flight ? 1.252 + .088 * Math.sin(time * 2) : .858, 0)

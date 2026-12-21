@@ -1,14 +1,20 @@
 import * as THREE from 'three'
-import { vehicles, width, height, type Grid } from './data/rules'
+import { vehicles, type Grid } from './data/rules'
 import { Entity, step, type Location } from './sim/entity'
 import { wormWarning, type MissionEvent, type Mission, type Shot } from './sim/mission'
 import { windAt } from './wind'
 import { noise } from './sandstone'
+import { faction, liveries } from './three/livery'
+import { heading } from './three/models'
 
 const clamp = (n: number) => Math.min(1,Math.max(n,0))
 const tau = Math.PI*2, amber = 0xffbc51, steel = 0x353c41
 const floor = .025, trackLife = 16, smokeLife = 1.65
 const guns = {
+  burst: {length:.54,height:.38,side:.12,color:0xffbd33,tail:.36,power:.86},
+  shield: {length:.6,height:.45,side:0,color:0xff9352,tail:.55,power:1.14},
+  bolt: {length:.7,height:.46,side:0,color:0xffed95,tail:1.26,power:1.65},
+  arc: {length:.614,height:.621,side:0,color:0xff672c,tail:.81,power:1.35},
   carrier: {length:.6,height:.45,side:0,color:0xffcf80,tail:.7,power:1.3},
   lancer: {length:.64,height:.43,side:.12,color:0x95fff2,tail:.71,power:1.17},
   rifle: {length:.4,height:.33,side:0,color:0xffec98,tail:.3,power:.55},
@@ -24,11 +30,6 @@ type TreadPath = { x:number, z:number, spacing:number }
 type Axle = { x:number, z:number, left:TreadPath, right:TreadPath }
 type Puff = { x:number, y:number, z:number, start:number, strength:number, phase:number }
 type Scrape = { x:number, z:number, angle:number, start:number }
-
-function heading(angle:number) {
-  // Simulation aim uses the legacy non-square tile aspect.
-  return Math.atan2(Math.sin(angle)*width,Math.cos(angle)*height)
-}
 
 function drillAngle(u:Entity) {
   if (u.field===undefined || u.p===u.field) return heading(u.angle)
@@ -203,10 +204,10 @@ export class BattlefieldEffects {
           this.scrapes.push({x,z,angle,start:time})
         }
       }
-      if (u.infantry || !u.powered) continue
+      if (u.infantry || u.transition || (!u.powered && !u.packed)) continue
       if (u.mobile) this.treads(u,time)
       const strength = u.mobile ? clamp(1-2*u.hp/u.max) : 0
-      if ((!strength && !u.job?.ticks) || this.still || time<(this.nextPuff.get(u) ?? 0)) continue
+      if ((!strength && (u.packed || !u.job?.ticks)) || this.still || time<(this.nextPuff.get(u) ?? 0)) continue
       const rear = u.kind==='crawler' ? .32 : .21, angle = heading(u.angle)
       const x = u.cx+(strength ? -rear*Math.cos(angle) : u.kind==='refinery' ? .48 : -.38)
       const z = u.cy+(strength ? -rear*Math.sin(angle) : -.3)
@@ -221,7 +222,7 @@ export class BattlefieldEffects {
     // The rear axle trails the hull around bends; the two treads travel
     // different distances and must space their prints independently.
     let axle = this.axles.get(u)
-    const half = u.kind==='crawler' ? .25 : u.kind==='rover' ? .215 : .16
+    const half = u.kind==='crawler' || u.kind==='escortRig' || u.kind==='sled' || u.convertible ? .25 : u.kind==='rover' ? .215 : .16
     const lead = half+.14
     if (!axle) {
       if (!u.progress || u.next===undefined) return
@@ -499,6 +500,24 @@ export class BattlefieldEffects {
   }
   private unit(u:Entity,time:number,sim:Mission) {
     const g = this.g, x = u.cx, z = u.cy
+    if (u.repairing && u.order?.type==='repair') {
+      const a = this.grid.x(u.order.p)+.5, b = this.grid.y(u.order.p)+.5
+      const weld = 0x95ffeb
+      g.line(a,.24,b,x,.36,z,.033,weld,.86)
+      g.puff(a,.24,b,.119,weld,.89)
+      g.puff(x,.44,z,.142,weld,.82)
+      if (!this.still) {
+        this.sparks(a,.24,b,(time*4)%1,6,weld,.61)
+        this.sparks(x,.44,z,(time*4+.5)%1,7,weld,.67)
+      }
+    }
+    if (u.kind==='sled' && u.brace && u.cooldown<1) {
+      const charge = this.still ? 1 : Math.min(1-u.cooldown,clamp(u.brace))
+      const angle = heading(u.angle), dx = Math.cos(angle), dz = Math.sin(angle)
+      const rail = charge*.89-.23
+      g.line(x-.23*dx,.518,z-.23*dz,x+rail*dx,.518,z+rail*dz,.047,guns.bolt.color)
+      g.puff(x+rail*dx,.518,z+rail*dz,.06+.131*charge,guns.bolt.color,.85)
+    }
     // Ground contact stays in the decal batch even with sun shadows disabled.
     const shade = 0x281b20
     if (u.mobile) {
@@ -508,7 +527,7 @@ export class BattlefieldEffects {
         g.patch(x,z+.022,radius,shade,.48,u.kind==='engineer' ? .193 : .488,angle)
         return
       }
-      const long = u.kind==='truck' || u.kind==='rover' || u.kind==='crawler' || u.kind==='carrier'
+      const long = u.kind==='truck' || u.kind==='rover' || u.kind==='crawler' || u.kind==='carrier' || u.kind==='escortRig' || u.kind==='sled' || u.convertible
       g.patch(x,z+.026,long ? .626 : .506,shade,.58,long ? .541 : .486,angle)
       if (u.kind==='crawler' && u.harvestActivity) {
         const site = sim.find('refinery',u.hostile)
@@ -532,7 +551,8 @@ export class BattlefieldEffects {
     if (this.still && u.powered && u.job?.ticks) g.puff(x-.34,.96,z,.24,0xffedcd,.48)
     const pulse = this.still ? .4 : time%1
     if (u.kind==='relay' || u.kind==='mast' && u.operational && u.powered) {
-      const relay = u.kind==='relay', color = relay ? 0xff8248 : 0x8affda
+      const relay = u.kind==='relay'
+      const color = 'korran' in sim.level ? liveries[faction(sim.level,u)].lamp : relay ? 0xff8248 : 0x8affda
       const y = relay ? 2.04 : 2.203
       g.puff(x,y,z,.08,color,1,.7)
       g.ring(x,y,z,(relay ? .6 : .42)*pulse,color,1-pulse)

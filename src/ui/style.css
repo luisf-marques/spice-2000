@@ -94,6 +94,8 @@ progress::-webkit-progress-value { background: var(--aqua) }
 #commands button.active { box-shadow: inset 3px 0 var(--aqua),inset 0 0 12px #69ffe231 }
 #commands button.training { background: linear-gradient(90deg,#20544e var(--done),#20292e var(--done)) }
 #commands button { position: relative }
+#commands :is(#transform,#rotate,#repair) { font: bold 12px system-ui; color: var(--gold) }
+.compact #commands :is(#transform,#rotate,#repair) { font-size: 10px; overflow-wrap: anywhere }
 #queue { grid-column: 1 / -1; font: 12px monospace; overflow-wrap: anywhere; color: var(--gold) }
 #commands [id$="Count"] {
   position: absolute; bottom: 2px; left: 2px; padding: 1px 4px;
@@ -200,6 +202,13 @@ body:has(#overlay:not([hidden]) #missionStatus[data-result]:not([hidden])) #audi
 }
 #tip { z-index: 3; right: auto; color: #fff; border-color: var(--aqua); width: max-content; max-width: min(210px,90vw); line-height: 1.4 }
 #banner:empty, [hidden] { display: none !important }
+#houseIntro {
+  width: 100%; height: 100dvh; max-width: none; max-height: none;
+  border: 0; margin: 0; padding: 0; background: black;
+}
+#houseIntro[open] { display: flex; flex-direction: column; align-items: center }
+#houseIntro video { width: 100%; flex: 1; min-height: 0; object-fit: contain }
+#skipIntro { align-self: flex-end; margin: 8px 16px; color: #ffe1ae; background: #281611 }
 #splash {
   width: 100%; height: 100dvh; max-width: none; max-height: none;
   border: 0; margin: 0; padding: 0; overflow: hidden;
@@ -279,7 +288,7 @@ body:not(:has(#splash[open])) article:has(#intro:not([hidden]))::before {
 .house-cards small { margin-top: 9px; font: 600 10px system-ui; text-transform: uppercase; letter-spacing: .1em }
 #intro #veyra { background: radial-gradient(ellipse at top,#214c48,#091c1ddd); border-color: #5bb7a3 }
 #veyra small { color: var(--aqua) }
-#intro #korran { background: radial-gradient(ellipse at top,#55251e,#190f10dd); cursor: default }
+#intro #korran { background: radial-gradient(ellipse at top,#55251e,#190f10dd); border-color: #dc7659 }
 #korran small { color: #efae95 }
 #intro #backToHouses { display: block; margin: 6px auto -10px; border: 0; background: none }
 #intro:has(#houses:not([hidden])) > small { display: none }

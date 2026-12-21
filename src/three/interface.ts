@@ -2,7 +2,17 @@ import * as THREE from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { buildings, recruits } from '../data/rules'
 import { crest, title } from '../ui/insignia'
+import type { Faction } from './livery'
 import { model } from './models'
+
+const portraits = new Map<HTMLImageElement, { veyra:string, korran:string, meridian?:string }>()
+
+export function setHouseArt(korran:boolean, tier=1) {
+  for (const [img, art] of portraits) {
+    img.src = !korran ? art.veyra : tier>3 && art.meridian ? art.meridian : art.korran
+  }
+  document.querySelector<HTMLElement>('.panel-head b')!.title = korran ? 'Korran' : 'Veyra'
+}
 
 // Photograph the small meshes once. The same context then drives the live landscape.
 function photographs(renderer: THREE.WebGLRenderer) {
@@ -35,14 +45,15 @@ function photographs(renderer: THREE.WebGLRenderer) {
   document.querySelectorAll<HTMLImageElement>('.brand').forEach(img => img.src = wordmark)
   const sigil = crest(false)
   const badge = photo(sigil,400,350)
-  document.querySelectorAll<HTMLImageElement>('#veyra img,#label img').forEach(img => img.src = badge)
+  document.querySelector<HTMLImageElement>('#veyra img')!.src = badge
   const korran = photo(crest(true),400,350)
   document.querySelectorAll<HTMLImageElement>('#korran img,[data-icon=korran]').forEach(img => img.src = korran)
   document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href = photo(sigil,64,64)
   const crestIcon = new Image()
   crestIcon.alt = ''
-  crestIcon.src = badge
   document.querySelector('.panel-head b')!.prepend(crestIcon)
+  portraits.set(crestIcon,{veyra:badge,korran})
+  portraits.set(document.querySelector<HTMLImageElement>('#label img')!,{veyra:badge,korran})
   const crystals = new THREE.Group()
   for (const i of [-1,0,1]) {
     const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1),new THREE.MeshStandardMaterial({
@@ -56,20 +67,27 @@ function photographs(renderer: THREE.WebGLRenderer) {
   document.querySelector<HTMLImageElement>('[data-icon=spice]')!.src = photo(crystals,96,96)
   for (const kind of [...buildings,...recruits,'crawler','hq','relay','depot'] as const) {
     const hostile = kind==='relay' || kind==='depot'
-    const object = model(kind,hostile)
-    const infantry = kind==='rifle' || kind==='rocket' || kind==='engineer'
-    object.rotation.set(infantry ? .29 : .55,-.64,0)
-    const src = photo(object,192,192,infantry ? 1.04 : 1.08)
-    const status = document.querySelector<HTMLImageElement>(`[data-icon=${kind}]`)
-    if (status) status.src = src
+    const portrait = (faction:Faction) => {
+      const object = model(kind,faction,!hostile)
+      const infantry = kind==='rifle' || kind==='rocket' || kind==='engineer'
+      const machinery = kind==='forge' || kind==='wagon' || kind==='sled' || kind==='gantry'
+      object.rotation.set(infantry ? .29 : machinery ? .44 : .55,machinery ? -.46 : -.64,0)
+      return photo(object,192,192,infantry ? 1.04 : 1.08)
+    }
+    const art = hostile
+      ? {veyra:portrait('korran'),korran:portrait('veyra'),meridian:portrait('meridian')}
+      : {veyra:portrait('veyra'),korran:portrait('korran')}
+    document.querySelectorAll<HTMLImageElement>(`[data-icon=${kind}]`).forEach(status=>portraits.set(status,art))
     if (hostile || kind==='hq') continue
-    const icon = new Image()
-    icon.alt = ''
-    icon.src = src
     const id = kind==='crawler' ? 'selectCrawler' : kind
-    document.getElementById(id)?.prepend(icon)
-    if (kind==='rifle') document.getElementById('patrol')?.prepend(icon.cloneNode())
+    for (const button of kind==='rifle' ? [id,'patrol'] : [id]) {
+      const icon = new Image()
+      icon.alt = ''
+      portraits.set(icon,art)
+      document.getElementById(button)?.prepend(icon)
+    }
   }
+  setHouseArt(false)
 }
 
 function pattern(size: number, value: (x: number,y: number) => number) {

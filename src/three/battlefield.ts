@@ -3,13 +3,10 @@ import { height as H, width as W, siteSize, type Building, type Level } from '..
 import type { Entity } from '../sim/entity'
 import type { Mission } from '../sim/mission'
 import { MapCamera } from './camera'
-import { model, animateModel } from './models'
+import { faction } from './livery'
+import { model, animateModel, extension, heading } from './models'
 import { TacticalOverlay } from './overlay'
-import { Terrain } from './terrain'
-
-function hostilePaint(u:Entity) {
-  return u.hostile && !(u.captured && (u.kind==='valve' || u.kind==='link' || u.kind==='works'))
-}
+import { exposure, Terrain } from './terrain'
 
 export class BattlefieldView {
   readonly scene = new T.Scene()
@@ -20,7 +17,7 @@ export class BattlefieldView {
   private owners = new Map<T.Object3D,Entity>()
   private spare = new Map<string,T.Group[]>()
   private labels = new Map<Entity,number>()
-  private previews = new Map<Building,T.Group>()
+  private previews = new Map<Building|'wagon',T.Group>()
   private sun = new T.DirectionalLight(0xffe6bd,2.35)
   private density = 1
   private pressure = 0
@@ -31,14 +28,15 @@ export class BattlefieldView {
     const {cols,rows} = level.grid
     this.camera = new MapCamera(level.grid)
     this.terrain = new Terrain(level,renderer.capabilities.maxTextureSize)
-    const light = this.sun
+    const light = this.sun, sky = exposure(level)
+    if (sky) light.color.setHex(sky.sun)
     if (level.id==='emptyFreight') light.color.setHex(0xfff7ee)
     if (level.id==='brassGauge') light.color.setHex(0xe0eeff)
     if (level.id==='longWithdrawal') light.color.setHex(0xffcca0)
     if (level.id==='nineKeys') light.color.setHex(0xfff6dc)
     if (level.id==='commonMeasure') light.color.setHex(0xdaf4ff)
     light.target.position.set(cols/2,0,rows/2)
-    const offset = level.id==='longWithdrawal' ? new T.Vector3(-32,23,-12) :
+    const offset = sky ? new T.Vector3(...sky.offset) : level.id==='longWithdrawal' ? new T.Vector3(-32,23,-12) :
       level.id==='nineKeys' ? new T.Vector3(-12,38,-9) : new T.Vector3(-18,32,-14)
     light.position.copy(light.target.position).add(offset)
     light.castShadow = true
@@ -88,16 +86,21 @@ export class BattlefieldView {
     }
   }
 
+  private key(u:Entity) {
+    return u.kind+faction(this.level,u)+(u.packed ? ':packed' : '')
+  }
+
   private actor(u:Entity) {
-    const hostile = hostilePaint(u)
-    const key = u.kind+hostile
-    const group = this.spare.get(key)?.pop() ?? model(u.kind,hostile)
+    const paint = faction(this.level,u)
+    const key = this.key(u)
+    const group = this.spare.get(key)?.pop() ?? model(u.kind,paint,'korran' in this.level)
     group.name = key
     group.scale.setScalar(1)
     group.rotation.set(0,0,0)
     this.actors.set(u,group)
     this.owners.set(group,u)
     this.scene.add(group)
+    if (u.convertible) animateModel(group,u,0,true,true)
     const bounds = new T.Box3().setFromObject(group)
     const rise = Math.sqrt(W*W-H*H)
     this.labels.set(u,Math.max(u.size*H/2,bounds.max.y*rise+(group.position.z-bounds.min.z)*H)+12)
@@ -120,11 +123,12 @@ export class BattlefieldView {
     }
   }
 
-  private preview(kind:Building,p:number) {
+  private preview(kind:Building|'wagon',p:number,angle=0,invalid=false) {
     let ghost = this.previews.get(kind)
     if (!ghost) {
-      ghost = model(kind,false)
+      ghost = model(kind,faction(this.level),'korran' in this.level)
       const material = new T.MeshBasicMaterial({color:0xd6faff,transparent:true,opacity:.25,depthWrite:false})
+      ghost.userData.material = material
       ghost.traverse(part => {
         if (part instanceof T.Mesh) {
           part.material = material
@@ -135,15 +139,17 @@ export class BattlefieldView {
       this.scene.add(ghost)
     }
     const {x,y} = this.level.grid
-    const r = siteSize(kind)/2
+    const r = kind==='wagon' ? .5 : siteSize(kind)/2
+    ghost.userData.material.color.setHex(invalid ? 0xff5747 : 0xd6faff)
+    ghost.rotation.y = kind==='wagon' ? -heading(angle) : 0
     ghost.position.set(x(p)+r,0,y(p)+r)
     ghost.visible = true
   }
 
-  draw(sim:Mission,building:Building|undefined,hover:number) {
+  draw(sim:Mission,building:Building|undefined,hover:number,deploying?:Entity,angle=0) {
     this.terrain.update(sim)
     for (const [u,group] of this.actors) {
-      if (sim.units.includes(u) && group.name===u.kind+hostilePaint(u)) continue
+      if (sim.units.includes(u) && group.name===this.key(u)) continue
       this.actors.delete(u)
       this.labels.delete(u)
       this.owners.delete(group)
@@ -156,13 +162,18 @@ export class BattlefieldView {
     const pixelsPerTile = this.camera.zoom*W
     for (const u of sim.units) {
       const body = this.actors.get(u) ?? this.actor(u)
-      body.position.set(u.cx,0,u.cy)
+      const shift = u.kind==='forge' && u.transition ? (1-extension(u,this.motion.matches))/2 : 0
+      body.position.set(u.cx-shift,0,u.cy-shift)
       const fine = this.quality>0 && pixelsPerTile*Math.sqrt(u.size) >= (this.quality===1 ? 65 : 105)
       animateModel(body,u,sim.time,fine,this.motion.matches)
     }
     for (const ghost of this.previews.values()) ghost.visible = false
-    if (building) this.preview(building,hover)
+    const error = deploying ? sim.deploymentError(deploying,hover) : ''
+    if (deploying && (deploying.kind==='forge' || deploying.kind==='wagon'))
+      this.preview(deploying.kind,hover,angle,!!error)
+    else if (building) this.preview(building,hover)
     this.renderer.render(this.scene,this.camera.lens)
+    return error
   }
 
   dispose() {

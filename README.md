@@ -1,26 +1,28 @@
 # Spice 2000
 
 <h2 align="center"><a href="https://luisf-marques.github.io/spice-2000/">▶ Play in your browser</a> · <a href="https://luisf-marques.github.io/spice-2000/?fullscreen=1">⛶ Play in fullscreen</a></h2>
-<p align="center"><strong>Beta 1 · House Veyra · Nine missions</strong><br>Play the campaign in order or pick any mission in Demo mode.</p>
+<p align="center"><strong>Two playable houses · Two campaigns · 18 missions</strong><br>Choose a house and play its nine missions in order, or jump to any mission in Demo mode.</p>
 
-Spice 2000 is a single-player, real-time strategy game about keeping a desert city alive. A storm has crippled Ilyen’s water supply. Every load of Spice pays for repairs, but the richest fields lie beyond the safety of your base. How many troops can you spare to protect a crawler?
+Spice 2000 is a single-player, real-time strategy game about two cities fighting to keep their pumps running. House Veyra needs the Water Road open to save Ilyen. House Korran needs the tolls to buy fuel for Cinder Reach. Command either side of the same conflict.
 
 ![Veyra’s crawler crosses the sand as a red raiding party approaches the defenders on Harvest Flats](docs/screenshots/veyra-first-light.jpg)
 
-[First mission](#your-first-mission) · [Campaign](#the-water-road) · [Korran preview](#the-iron-ledger) · [Controls](#controls) · [Run locally](#run-locally)
+[First mission](#your-first-mission) · [Veyra](#the-water-road) · [Korran](#the-iron-ledger) · [Controls](#controls) · [Run locally](#run-locally)
 
 ## Houses of the Water Road
 
 | House | Campaign | How you hold the road |
 | --- | --- | --- |
-| **Veyra** · Playable in Beta 1 | [The Water Road](#the-water-road) | Build permanent factories on rock. Rally reinforcements to the front while protecting the harvest that pays for them. |
-| **Korran** · Unreleased preview | [The Iron Ledger](#the-iron-ledger) | Pack up the factory and follow the convoy. Decide when to stop producing vehicles so the next wave can roll out closer to the fight. |
+| **Veyra** | [The Water Road](#the-water-road) | Build permanent factories on rock. Rally reinforcements to the front while protecting the harvest that pays for them. |
+| **Korran** | [The Iron Ledger](#the-iron-ledger) | Pack up the factory and follow the convoy. Decide when to stop producing vehicles so the next wave can roll out closer to the fight. |
 
 Two other factions shape the conflict. **Meridian** offers fuel in exchange for future tolls. The **Reed Clans** keep the wells running and hold the original gauges that show how much water is available. Neither is a playable house.
 
 ## Your first mission
 
-Use a desktop browser with **WebGL 2**, a mouse and a keyboard. Choose **House Veyra → Mission 01 → Play**. Expand **Briefing** for field advice and the optional objective, then select **Start mission**.
+Use a desktop browser with **WebGL 2**, a mouse and a keyboard. Both houses are available from the start. For a first game, choose **House Veyra → Mission 01 → Play**. Expand **Briefing** for field advice and the optional objective, then select **Start mission**.
+
+Veyra’s first selection plays **The Water Road** with English captions. Choose **Skip intro** to go straight to the campaign or **Replay intro** from Veyra’s menu to watch it again.
 
 With **Play in fullscreen**, click the title screen or press `Enter` to activate fullscreen. Use `Alt` + `Enter` to toggle it later.
 
@@ -65,7 +67,7 @@ With **Play in fullscreen**, click the title screen or press `Enter` to activate
 
 ### Campaign saves and Demo mode
 
-**Campaign** saves completed missions in this browser, not battles in progress. A victory secures a region and unlocks the next mission. Replay any unlocked mission without risking progress. If browser storage is unavailable, progress lasts only in the current tab.
+**Campaign** saves completed missions separately for each house in this browser, not battles in progress. A victory unlocks the next mission for that house. Replay any unlocked mission without risking progress. If browser storage is unavailable, progress lasts only in the current tab.
 
 **Demo mode** lets you jump to any mission. The territory map previews that point in the campaign without changing your save.
 
@@ -73,20 +75,18 @@ With **Play in fullscreen**, click the title screen or press `Enter` to activate
 
 ## The Iron Ledger
 
-> **House Korran · Unreleased preview.** Both screenshots below come from a local development build. Neither the live game nor a clone of `main` includes Korran’s campaign.
+**House Korran · Playable now.** Start with **Red Dust** at Cinder Wash. In return for Meridian’s fuel, Korran agrees to collect tolls on the very road Veyra needs to reopen. Across nine missions, the rear guard uncovers two claims on the same water. The crews who once held the checkpoints must now get witnesses through them.
 
-The pumps at Cinder Reach need fuel. In return for Meridian’s supply, Korran agrees to collect tolls on the very road Veyra needs to reopen. Across nine missions, the rear guard uncovers two claims on the same water. The crews who once held the checkpoints must now get witnesses through them.
+![Korran’s Rolling Forge deployed on the causeway between the home base and the fighting](docs/screenshots/korran-forge-preview.jpg)
 
-![Unreleased Korran preview: a Rolling Forge deployed on the causeway between the home base and the fighting](docs/screenshots/korran-forge-preview.jpg)
+**03 · Last Train East.** The HQ and Refinery stay home. The Rolling Forge moves onto the causeway, pausing its queue until it deploys again. Now Raiders can join the convoy without crossing half the map.
 
-**Last Train East · Unreleased preview.** The HQ and Refinery stay home. The Rolling Forge moves onto the causeway, pausing its queue until it deploys again. Now Raiders can join the convoy without crossing half the map.
+![Korran’s selected Spur Wagon covers the bend at Black Switchback](docs/screenshots/korran-rear-guard-preview.jpg)
 
-![Unreleased Korran preview: the selected Spur Wagon’s firing arc covers the bend at Black Switchback](docs/screenshots/korran-rear-guard-preview.jpg)
-
-**Rear Guard · Unreleased preview.** A Spur Wagon covers a 120° arc, so facing matters. Aim it down the approach, screen its flanks and send Escort Rigs with the transports to absorb part of each direct hit.
+**07 · Rear Guard.** A Spur Wagon covers a 120° arc, so facing matters. Aim it down the approach, screen its flanks and send Escort Rigs with the transports to absorb part of each direct hit.
 
 <details>
-<summary>Korran field controls and salvage (unreleased preview)</summary>
+<summary>Korran field controls and salvage</summary>
 
 - **Relocate:** Select a Forge or Spur Wagon. Press `B` to pack, then `B` and click open rock to deploy. `R` rotates the wagon’s firing arc before placement. `B` cancels a transition.
 - **Repair:** With a damaged vehicle selected, right-click a `+` wreck or press `Y` and click it. Stay out of fire for four seconds to restore up to 25% of maximum health.
@@ -136,7 +136,7 @@ The build type-checks TypeScript and writes the static site to `dist/`. The Page
 
 ## Contributing
 
-Start with the [mission-building checklist](docs/mission-building.md). The [House Veyra campaign guide](docs/house-veyra-campaign.md) covers story continuity, technology, tactics and music **with spoilers**.
+Start with the [mission-building checklist](docs/mission-building.md). The [House Veyra](docs/house-veyra-campaign.md) and [House Korran](docs/house-korran-campaign.md) guides cover story continuity, technology, tactics and music **with spoilers**.
 
 | Area | Where to start |
 | --- | --- |

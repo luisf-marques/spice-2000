@@ -33,9 +33,9 @@ export class Tactics {
 
   update(units: Entity[], time: number) {
     const raiders = units.filter(u => this.plans.has(u) && u.hp>0)
-    const fighters = units.filter(u => !u.hostile && (u.fighter || u.kind==='turret') && u.operational)
+    const fighters = units.filter(u => !u.hostile && (u.fighter || u.kind==='turret' || u.kind==='wagon') && u.operational)
     const economy = units.filter(u => !u.hostile && u.hp>0 &&
-      (u.kind==='crawler' || u.canRally) && !fighters.some(f => gap(f,u)<=4))
+      (u.kind==='crawler' || u.kind==='forge' || u.canRally) && !fighters.some(f => gap(f,u)<=4))
     const sentries = raiders.filter(u => u.sentryPost !== undefined)
     const depot = units.find(u => u.kind==='depot' && u.hp>0)
     const available = new Set<Entity>()
@@ -121,9 +121,9 @@ export class Tactics {
     const leash = plan.responder ? 6 : 2
     const steps = this.nav.localSteps(u.p,walls,busy).filter(p =>
       post===undefined || distance(p,post)<=leash || distance(p,post)<distance(u.p,post))
-    const defenders = units.filter(t => !t.hostile && t.fighter && t.hp>0 && gap(u,t)<=6)
+    const defenders = units.filter(t => !t.hostile && (t.fighter || t.weapon==='arc' && t.powered) && t.hp>0 && gap(u,t)<=6)
     const exposure = (p: number) => defenders.reduce((sum,t) =>
-      sum+Math.max(0,6-t.gap(x(p)+.5,y(p)+.5)),0)
+      sum+(t.kind==='wagon' && !t.covers(x(p)+.5,y(p)+.5) ? 0 : Math.max(0,6-t.gap(x(p)+.5,y(p)+.5))),0)
     if (plan.retreat) {
       const {support,until} = plan.retreat
       if (support.hp>0 && time<until && gap(u,support)>1.5) {

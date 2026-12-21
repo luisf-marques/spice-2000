@@ -1,10 +1,16 @@
 export const width = 56, height = 40, capacity = 100
-export const cost = { hangar:220, lodge:250, bay:240, yard:280, carrier:260, engineer:105, truck:240, wind:120, vault:100, mast:150, barrier:40, retrofit:180, lancer:210,
+export const cost = { forge:300,gantry:450,wagon:260,sled:300,reclaimer:160, motorPool:300, raider:115, escortRig:235, hangar:220, lodge:250, bay:240, yard:280, carrier:260, engineer:105, truck:240, wind:120, vault:100, mast:150, barrier:40, retrofit:180, lancer:210,
   refinery:350, barracks:250, light:300, heavy:450, turret:260, rifle:70, rocket:140, guard:155, rover:300 }
 export const productionLimit = 10
-export const durations = { hangar:6, lodge:7, bay:7, yard:8, carrier:10, engineer:6, truck:12, wind:4, vault:4, mast:6, barrier:2, retrofit:8, lancer:9,
+export const durations = { forge:8,gantry:11,wagon:7,sled:11,reclaimer:5, motorPool:8, raider:5, escortRig:9, hangar:6, lodge:7, bay:7, yard:8, carrier:10, engineer:6, truck:12, wind:4, vault:4, mast:6, barrier:2, retrofit:8, lancer:9,
   barracks:5, refinery:7, light:8, heavy:11, turret:7, rifle:5, rocket:8, guard:7, crawler:8, rover:11 }
 export const vehicles = {
+  forge:{speed:1.45,turn:3}, wagon:{speed:2,turn:4}, sled:{speed:1.65,turn:3},
+  burst:{turn:7,tolerance:.12,range:3.6,cooldown:1.5,shotSpeed:14,radius:.48},
+  shield:{turn:5,tolerance:.1,range:3.25,cooldown:1,shotSpeed:13,radius:.52},
+  bolt:{turn:3,tolerance:.08,minRange:3,range:7,cooldown:2.6,shotSpeed:17,radius:.5},
+  arc:{turn:5,tolerance:.12,range:5.5,cooldown:1.2,shotSpeed:15,radius:.48},
+  escortRig: { speed:1.85, turn:4 },
   carrier: { speed:1.55, turn:4, tolerance:.1, range:3.25, cooldown:1.25, shotSpeed:12, radius:.52 },
   engineer: { speed:1.6, turn:8 },
   truck: { speed:1.55, turn:4 },
@@ -18,8 +24,12 @@ export const vehicles = {
   turret: { turn: 4, tolerance: .12, range: 5.5, cooldown: 1.4, shotSpeed: 15, radius: .48 }
 }
 export type Armor = 'infantry' | 'light' | 'heavy' | 'structure'
-export type Weapon = Exclude<keyof typeof vehicles,'crawler'|'engineer'|'truck'>
+export type Weapon = Exclude<keyof typeof vehicles,'crawler'|'engineer'|'truck'|'escortRig'|'forge'|'wagon'|'sled'>
 export const damage: Record<Weapon,Record<Armor,number>> = {
+  burst:{infantry:12,light:11,heavy:7,structure:9},
+  shield:{infantry:23,light:19,heavy:9,structure:12},
+  bolt:{infantry:18,light:46,heavy:52,structure:110},
+  arc:{infantry:38,light:32,heavy:13,structure:16},
   carrier: { infantry:26, light:24, heavy:12, structure:16 },
   lancer: { infantry:9, light:48, heavy:50, structure:10 },
   rifle:  { infantry:14, light:9,  heavy:3,  structure:4 },
@@ -30,21 +40,30 @@ export const damage: Record<Weapon,Record<Armor,number>> = {
   turret: { infantry:32, light:21, heavy:14, structure:18 }
 }
 export const coverReduction = .25
-export const buildings = ['wind','refinery','barracks','vault','light','mast','heavy','turret','barrier','bay','yard','hangar','lodge'] as const
-export const recruits = ['rifle','rocket','guard','lancer','rover','carrier','engineer','truck'] as const
+export const buildings = ['wind','refinery','barracks','vault','light','mast','heavy','turret','barrier','bay','yard','hangar','lodge','reclaimer','motorPool','forge','gantry'] as const
+export const recruits = ['rifle','rocket','guard','lancer','rover','carrier','engineer','truck','raider','escortRig','wagon','sled'] as const
 export type Building = typeof buildings[number]
 export type Recruit = typeof recruits[number]
-export const producer = {rifle:'barracks',rocket:'barracks',guard:'light',lancer:'light',rover:'heavy',carrier:'heavy',engineer:'barracks',truck:'yard'} as const
-export const buildingNames = {hangar:'Survey Hangar',lodge:'Council Lodge',bay:'Repair Bay',yard:'Freight Yard',wind:'Wind Array',vault:'Spice Vault',mast:'Signal Mast',barrier:'Barricade',
+export const producer = {raider:'forge',wagon:'forge',sled:'forge',escortRig:'motorPool',rifle:'barracks',rocket:'barracks',guard:'light',lancer:'light',rover:'heavy',carrier:'heavy',engineer:'barracks',truck:'yard'} as const
+export const buildingNames = {forge:'Rolling Forge',gantry:'Rivet Gantry',reclaimer:'Reclamation Mill',motorPool:'Convoy Pool',hangar:'Survey Hangar',lodge:'Council Lodge',bay:'Repair Bay',yard:'Freight Yard',wind:'Wind Array',vault:'Spice Vault',mast:'Signal Mast',barrier:'Barricade',
   refinery:'Refinery',barracks:'Barracks',light:'Light Factory',heavy:'Heavy Factory',turret:'Gun Turret'}
-export const prerequisite: Partial<Record<Building,Building>> = {hangar:'heavy',lodge:'mast',bay:'heavy',yard:'light',refinery:'wind',barracks:'wind',vault:'refinery',
+export const prerequisite: Partial<Record<Building,Building>> = {forge:'refinery',gantry:'forge',reclaimer:'wind',motorPool:'forge',hangar:'heavy',lodge:'mast',bay:'heavy',yard:'light',refinery:'wind',barracks:'wind',vault:'refinery',
   mast:'barracks',light:'refinery',heavy:'light',turret:'light',barrier:'barracks'}
 export const limits: Partial<Record<Building,number>> = {wind:2,turret:2,barrier:6}
 export const generation = 100, refineryStorage = 500, vaultStorage = 600
-export const demand: Record<Building,number> = {hangar:10,lodge:10,bay:20,yard:20,wind:0,vault:0,barrier:0,refinery:30,barracks:15,light:25,mast:20,heavy:40,turret:15}
+export const demand: Record<Building|'wagon',number> = {forge:25,gantry:40,wagon:15,reclaimer:15,motorPool:25,hangar:10,lodge:10,bay:20,yard:20,wind:0,vault:0,barrier:0,refinery:30,barracks:15,light:25,mast:20,heavy:40,turret:15}
 export function isBuilding(kind: string): kind is Building { return buildings.some(b => b===kind) }
 export function isRecruit(kind: string): kind is Recruit { return recruits.some(r => r===kind) }
 export function available(level: Level, kind: Building | Recruit) {
+  if ('korran' in level) {
+    if (['light','heavy','turret','rover','guard','lancer','carrier','yard','truck','bay','hangar','lodge'].includes(kind)) return false
+    if (kind==='engineer') return level.tier>=5
+    if (kind==='gantry' || kind==='sled') return level.tier>=4
+    if (kind==='motorPool' || kind==='escortRig' || kind==='wagon') return level.tier>=3
+    if (kind==='mast' || kind==='rocket' || kind==='barrier') return level.tier>=2
+    return true
+  }
+  if (['forge','gantry','sled','wagon','raider','escortRig','motorPool','reclaimer'].includes(kind)) return false
   if (kind==='hangar') return 'finale' in level
   if (kind==='lodge') return 'finale' in level && level.id!=='longWithdrawal'
   if (kind==='yard' || kind==='truck') return level.id==='emptyFreight' || 'finale' in level
@@ -77,7 +96,8 @@ type Stronghold = {
   routes: number[][]
   spring: { p: number, amount: number, interval: number }
 }
-export type Level = {
+export type KorranId = 'redDust'|'tollOfIron'|'lastTrain'|'boneMarket'|'twoReceipts'|'defaultDebt'|'rearGuard'|'witnessStones'|'charterGate'
+type BaseLevel = {
   wind: -1 | 1
   grid: Grid
   hq: number
@@ -86,7 +106,16 @@ export type Level = {
   stock: ReadonlyMap<number,number>
   fields: number[]
   camera: [number,number]
-} & ({
+}
+export type KorranLevel = BaseLevel & Stronghold & {
+  korran:true
+  id:KorranId
+  tier:number
+  patrol:{first:number,interval:number,roster:Attacker[],limit:number}
+  start:[Building|Recruit|'crawler',number][]
+  sites:number[]
+}
+export type Level = KorranLevel | BaseLevel & ({
   id: 'firstLight'
   quota: number
   waves: Wave[]

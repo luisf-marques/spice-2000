@@ -1,11 +1,12 @@
 import { MathUtils, Vector2, WebGLRenderer } from 'three'
 import { artScale } from './art'
 import { BattlefieldView } from './three/battlefield'
-import { setupInterface } from './three/interface'
+import { setHouseArt, setupInterface } from './three/interface'
 import { BattlefieldEffects } from './effects'
 import { buildings, capacity, producer, recruits, siteSize, width as W, height as H, vehicles, type Building, type Level } from './data/rules'
-import { levels, missionLabel, chapterTitles, campaignResult, storageNotice, unlocked } from './campaign'
+import { allLevels, campaignFor, veyra, korran, missionLabel, chapterTitles, campaignResult } from './campaign'
 import { showTerritories } from './ui/territoryMap'
+import { playVeyraIntro } from './ui/houseIntro'
 import { bindPanel, productionContext, renderPanel, type CommandMode } from './ui/panel'
 import { Mission } from './sim/mission'
 import { windAt } from './wind'
@@ -113,11 +114,11 @@ function menu(data: {id?: Level['id']} = {}) {
   get('missionStatus').hidden = true
   overlay.hidden = false
   const demo = document.querySelector<HTMLInputElement>('#demoMode')!
-  let selected = levels.find(level => level.id === data.id) ?? levels[0]
+  let selected = allLevels.find(level => level.id === data.id) ?? veyra.levels[0]
   const select = (level: Level) => {
     selected = level
     preloadScore(level.id)
-    for (const {id} of levels) {
+    for (const {id} of campaignFor(level).levels) {
       button(id).classList.toggle('active',id === level.id)
       button(id).setAttribute('aria-pressed',String(id === level.id))
     }
@@ -131,9 +132,15 @@ function menu(data: {id?: Level['id']} = {}) {
     }
   }
   const refresh = () => {
+    const {levels,unlocked,storageNotice,house} = campaignFor(selected)
+    setHouseArt(house==='Korran')
+    const badge = get('label').querySelector('img')!
+    get('label').replaceChildren(badge,`House ${house}`)
+    const buttons = get('campaign').querySelectorAll<HTMLButtonElement>('nav button')
     get('storage').textContent = demo.checked ? '' : storageNotice
     levels.forEach((level,i) => {
-      const item = button(level.id)
+      const item = buttons[i]
+      item.id = level.id
       item.disabled = !demo.checked && !unlocked.has(level)
       item.textContent = missionLabel(level)
       item.title = item.disabled ? `Complete ${missionLabel(levels[i-1])} to unlock` : missionLabel(level)
@@ -147,16 +154,21 @@ function menu(data: {id?: Level['id']} = {}) {
     get('campaign').hidden = true
     revealHouses()
   }
-  const showCampaign = () => {
+  const showCampaign = (campaign:typeof veyra) => {
+    button('replayIntro').hidden = !import.meta.env.VEYRA_INTRO || campaign !== veyra
+    get('introError').hidden = true
+    if (campaignFor(selected)!==campaign) selected = campaign.levels[0]
     get('houses').hidden = true
     get('campaign').hidden = false
     refresh()
     button('start').focus({preventScroll:true})
   }
   demo.onchange = refresh
-  button('veyra').onclick = showCampaign
+  button('veyra').onclick = () => playVeyraIntro(false,() => showCampaign(veyra))
+  button('replayIntro').onclick = () => playVeyraIntro(true,() => button('replayIntro').focus())
+  button('korran').onclick = () => showCampaign(korran)
   button('backToHouses').onclick = showHouses
-  if (data.id) showCampaign()
+  if (data.id) showCampaign(campaignFor(selected))
   else showHouses()
 }
 
@@ -175,6 +187,7 @@ class Battlefield {
   lastGroup?: { id: number, at: number }
   lastClick?: { unit: Entity, at: number }
   mode: CommandMode = 'context'
+  private facing = 0
   append = false
   effects!: BattlefieldEffects
   building?: Building
@@ -190,7 +203,8 @@ class Battlefield {
   create({id,demo}: {id: Level['id'],demo: boolean}) {
     this.demo = demo
     get('demoBadge').hidden = !demo
-    this.level = levels.find(level => level.id === id)!
+    this.level = allLevels.find(level => level.id === id)!
+    setHouseArt('korran' in this.level,'tier' in this.level ? this.level.tier : 1)
     this.view = mapView(this.level)
     const {worldW,worldH} = this.view
     const display = this.display = new BattlefieldView(renderer,get('map'),this.level)
@@ -322,6 +336,29 @@ class Battlefield {
       this.mode = this.mode === 'rally' ? 'context' : 'rally'
       audio?.play(this.mode === 'rally' ? 'select' : 'cancel')
     }
+    button('transform').onclick = () => {
+      const u = this.selected[0]
+      if (!u?.convertible || this.paused || this.sim.result) return
+      const choosing = this.mode==='deploy'
+      this.mode = 'context'
+      this.until = 0
+      if (u.transition) this.sim.cancelTransition(u)
+      else if (u.order?.type==='deploy') this.issue('stop',u.p)
+      else if (!u.packed) this.notify(this.sim.pack(u))
+      else if (!choosing) {
+        this.mode = 'deploy'
+        this.facing = u.facing
+      }
+    }
+    button('rotate').onclick = () => {
+      if (!this.paused && this.mode==='deploy') this.facing += Math.PI/4
+    }
+    button('repair').onclick = () => {
+      if (!this.paused && !this.sim.result) {
+        this.until = 0
+        this.mode = this.mode==='repair' ? 'context' : 'repair'
+      }
+    }
     button('missions').onclick = () => {
       if (!this.sim.result && (!this.paused || !window.confirm('Leave this mission? Current progress will be lost.'))) return
       this.shutdown()
@@ -354,7 +391,7 @@ class Battlefield {
       events.abort()
       this.clearOutcome()
       radar.onclick = null
-      for (const id of [...buildings,...recruits,'patrol','selectCrawler','retrofit','rally','missions','pause','objectives','restart','continue']) {
+      for (const id of [...buildings,...recruits,'transform','rotate','repair','patrol','selectCrawler','retrofit','rally','missions','pause','objectives','restart','continue']) {
         button(id).onclick = button(id).oncontextmenu = null
       }
       this.effects.dispose()
@@ -427,7 +464,7 @@ class Battlefield {
     get('panel').inert = false
   }
   private highlightOutcome(result: 'lost' | 'won') {
-    const {cx,cy,size} = this.sim.operation?.focus ?? (result === 'won' && this.sim.lastTarget ? this.sim.lastTarget : this.sim.hq)
+    const {cx,cy,size} = this.sim.objectives?.focus ?? (result === 'won' && this.sim.lastTarget ? this.sim.lastTarget : this.sim.hq)
     const cam = this.camera
     cam.centerOn(cx*W,cy*H)
     const won = result === 'won'
@@ -441,7 +478,7 @@ class Battlefield {
     label.dataset.result = result
     const progress = campaignResult(this.level,won,this.demo)
     label.textContent = !won ? this.sim.activeHQ.hp<=0 ? 'HQ destroyed' : 'Objective lost' :
-      this.sim.operation ? 'Mission accomplished' : this.level.id === 'spiceWar' ? 'Korran base destroyed' :
+      this.sim.objectives ? 'Mission accomplished' : this.level.id === 'spiceWar' ? 'Korran base destroyed' :
       this.sim.lastTarget ? 'Water road secured' : 'HQ secured'
     label.hidden = false
     this.outcomeTimer = window.setTimeout(() => {
@@ -477,7 +514,7 @@ class Battlefield {
       return
     }
     if (this.level.id!=='firstLight') {
-      const [first,second] = this.sim.operation!.goals
+      const [first,second] = this.sim.objectives!.goals
       spice.textContent = first.text
       raids.textContent = second.text
       spice.dataset.done = String(first.done)
@@ -514,6 +551,7 @@ class Battlefield {
     const title = get('statusTitle'), reason = get('statusReason'), action = button('continue')
     const chapter = this.sim.chapter
     const story = result==='won' ? chapter.victory : chapter.defeat
+    const {levels,storageNotice} = campaignFor(this.level)
     const notice = result==='won' && !this.demo ? storageNotice : ''
     reason.textContent = result ? `${story} Optional: ${chapter.optional}. ${notice}`.trim() : ''
     const briefing = document.querySelector<HTMLDetailsElement>('#briefing')!
@@ -598,11 +636,21 @@ class Battlefield {
     if (this.paused || this.sim.result) return
     const pos = this.camera.getWorldPoint(pointer.offsetX,pointer.offsetY)
     const p = this.view.tile(pos.x,pos.y)
+    if (this.mode==='deploy' || this.mode==='repair') {
+      if (pointer.button===2) { this.mode = 'context'; return }
+      const error = this.mode==='deploy' ? this.sim.deploy(this.selected[0],p,this.facing) :
+        this.sim.wrecks.some(w=>w.p===p) ? this.sim.command(this.selected,p) : 'Choose a marked wreck'
+      if (error) { audio?.play('reject'); this.notify(error) }
+      else { this.mode = 'context'; this.until = 0 }
+      return
+    }
     if (pointer.button===2 || this.mode !== 'context') {
       this.lastClick = undefined
       this.drag = undefined
       if (this.building) { this.building = undefined; audio?.play('cancel'); return }
-      this.issue(this.mode === 'rally' ? 'context' : this.mode,p,this.pick(pos),pointer.shiftKey || (this.mode !== 'context' && this.append))
+      const target = this.pick(pos)
+      this.issue(this.mode === 'rally' ? 'context' : this.mode,p,target && this.selected.includes(target) &&
+        this.sim.wrecks.some(w=>w.p===p) ? undefined : target,pointer.shiftKey || (this.mode !== 'context' && this.append))
       this.mode = 'context'
     } else if (this.building) {
       this.lastClick = undefined
@@ -692,6 +740,7 @@ class Battlefield {
   }
   renderMap() {
     const sim = this.sim, g = this.display.overlay.clear(this.camera)
+    const {zoom} = this.camera
     const {point,tile} = this.view
     const {grid:{x,y,cell,cols,rows,footprint}} = this.level
     const relay = sim.find('relay')
@@ -699,7 +748,39 @@ class Battlefield {
     const pos = this.camera.getWorldPoint(this.cursor.x,this.cursor.y)
     const hover = tile(pos.x,pos.y)
     this.effects.render(sim,this.elapsed,this.display.quality)
-    this.display.draw(sim,this.building,hover)
+    const deploying = this.mode==='deploy' ? this.selected[0] : undefined
+    const deploymentError = this.display.draw(sim,this.building,hover,deploying,this.facing)
+    let hoverHint = ''
+    const arc = (a:number,b:number,angle:number,color:number) => {
+      let prevX = a, prevY = b
+      g.lineStyle(1.5/zoom,color,.85)
+      for (let i=-12;i<=12;i++) {
+        const theta = angle+i*Math.PI/36
+        const dx = Math.cos(theta), dy = Math.sin(theta)
+        const radius = vehicles.arc.range/Math.hypot(dx/W,dy/H)
+        const nx = a+radius*dx, ny = b+radius*dy
+        g.lineBetween(prevX,prevY,nx,ny)
+        prevX = nx
+        prevY = ny
+      }
+      g.lineBetween(prevX,prevY,a,b)
+    }
+    if (deploying) {
+      const color = deploymentError ? red : aqua
+      const size = deploying.kind==='forge' ? 2 : 1
+      g.lineStyle(2/zoom,color).strokeRect(x(hover)*W,y(hover)*H,W*size,H*size)
+      if (deploying.kind==='wagon') arc(point(hover).x,point(hover).y,this.facing,color)
+      if (!deploymentError) {
+        const exit = sim.deploymentExit(deploying,hover)
+        if (exit!==undefined) g.fillStyle(aqua,.6).fillCircle(point(exit).x,point(exit).y,6/zoom)
+      }
+    }
+    for (const wreck of sim.wrecks) {
+      const {x:a,y:b} = point(wreck.p)
+      g.marker('+',a,b,zoom)
+      if (wreck.p===hover && this.mode!=='deploy')
+        hoverHint = `Repair up to 25% · ${Math.ceil(wreck.expires-sim.time)}s left · ${wreck.claim ? 'Claimed' : 'Right-click with damaged vehicle'}`
+    }
     const dispatch = sim.dispatchMarker
     if (dispatch!==undefined) {
       const marker = point(dispatch)
@@ -721,9 +802,17 @@ class Battlefield {
       }
       if (u.cargo) g.fillStyle(gold).fillRect(a-14,b+15,28*u.cargo/capacity,4)
       const selected = this.selected.includes(u)
+      if (selected && u.weapon==='arc') arc(a,b,u.facing,u.powered ? aqua : red)
+      if (u.transition || u.repairing) {
+        const progress = u.transition ? 1-u.transition.ticks/80 : u.repairTicks/80
+        g.fillStyle(0x142027).fillRect(a-24,top-7,48,5)
+        g.fillStyle(aqua).fillRect(a-23,top-6,46*progress,3)
+      }
+      const symbol = sim.korran?.symbol(u)
+      if (symbol) g.marker(symbol,a,Math.max(view.y+9/zoom,top-9/zoom),zoom)
       if (u.kind==='engineer' && u.hostile)
         g.lineStyle(3,red).strokeEllipse(a,b,W*1.5,H*1.5)
-      if (sim.operation?.canCapture(u) || ['shelter','truck','camp','link','works','bunker','valve'].includes(u.kind) || u.captured)
+      if (sim.objectives?.canCapture(u) || ['shelter','truck','camp','link','works','bunker','valve'].includes(u.kind) || u.captured)
         g.lineStyle(2,u.captured ? aqua : gold).strokeEllipse(a,b,W*(u.size+.35),H*(u.size+.35))
       if (u.order?.type==='overrun') {
         const dest = point(u.order.p)
@@ -740,9 +829,10 @@ class Battlefield {
       }
       if (selected) {
         g.lineStyle(2,u.hostile ? red : aqua).strokeEllipse(a,b,W*u.size,H*u.size)
-        if (u.kind === 'rover') {
-          g.lineStyle(2,aqua,.7).strokeEllipse(a,b,2*W*vehicles.rover.range,2*H*vehicles.rover.range)
-          g.lineStyle(2,red,.8).strokeEllipse(a,b,2*W*vehicles.rover.minRange,2*H*vehicles.rover.minRange)
+        if (u.kind === 'rover' || u.kind==='sled') {
+          const gun = u.kind==='sled' ? vehicles.bolt : vehicles.rover
+          g.lineStyle(2,aqua,.7).strokeEllipse(a,b,2*W*gun.range,2*H*gun.range)
+          g.lineStyle(2,red,.8).strokeEllipse(a,b,2*W*gun.minRange,2*H*gun.minRange)
         }
         let prev = {x:a,y:b}
         for (const order of u.orders) {
@@ -788,13 +878,13 @@ class Battlefield {
         if (x(q)>=x(p) && y(q)<rows) g.fillStyle(color,.55).fillRect(x(q)*W,y(q)*H,W-1,H-1)
       }
     }
-    this.hud(this.selected.length===1 && this.selected[0].fighter ? this.pick(pos) : undefined)
+    this.hud(this.selected.length===1 && this.selected[0].fighter ? this.pick(pos) : undefined,hoverHint)
   }
-  hud(hovered?: Entity) {
+  hud(hovered?: Entity,hoverHint='') {
     const s = this.sim
     const {radarX,radarY,worldW,worldH} = this.view
     const {x,y} = this.level.grid
-    renderPanel(s,this.selected,this.building,this.until > s.time ? this.notice : '',this.mode,this.groups,hovered)
+    renderPanel(s,this.selected,this.building,this.until > s.time && this.notice ? this.notice : hoverHint,this.mode,this.groups,hovered)
     if (!s.radarOnline) return
     const ctx = radar.getContext('2d')!
     ctx.drawImage(radarTerrain,0,0,radarWidth,radarHeight)
@@ -822,7 +912,8 @@ class Battlefield {
     for (const u of s.units) {
       ctx.fillStyle = u.hostile && !u.captured ? '#ff5333' : '#80efdc'
       ctx.fillRect(x(u.p)*radarX,y(u.p)*radarY,u.size*radarX-1,u.size*radarY)
-      const symbol = finale?.symbol(u) || (u.kind==='valve' ? 'V' : u.kind==='link' ? 'L' : u.kind==='works' ? 'W' :
+      const symbol = s.korran?.symbol(u) || finale?.symbol(u) || (u.kind==='forge' ? 'F' : u.kind==='wagon' ? (u.packed ? 'w' : 'W') :
+        u.kind==='valve' ? 'V' : u.kind==='link' ? 'L' : u.kind==='works' ? 'W' :
         u.kind==='bunker' ? 'B' : u.kind==='eastHQ' ? 'E' : u.kind==='radio' ? 'A' :
         u.kind==='relay' ? 'R' : u.kind==='depot' ? 'D' : u.kind==='refinery' && u.hostile ? 'F' :
         u.kind==='shelter' ? 'S' : u.kind==='pump' ? 'P' : u.kind==='manifest' ? 'M' :

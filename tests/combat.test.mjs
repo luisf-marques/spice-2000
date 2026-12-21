@@ -12,6 +12,7 @@ const { chooseTarget, directDamage, impact } = await load('sim/combat')
 const { firstLight } = await load('data/firstLight')
 const { brokenSignal } = await load('data/brokenSignal')
 const { spiceWar } = await load('data/spiceWar')
+const { korranLevels } = await load('data/korran')
 await vite.close()
 
 const { grid } = spiceWar
@@ -20,6 +21,50 @@ const unit = (kind,x,y,hostile=true) => new Entity(kind,at(x,y),grid,hostile)
 function run(s,ticks) {
   for (let i=0;i<ticks;i++) s.tick()
 }
+
+test('Korran Raiders fire a pair then reload; hostile Raiders keep the original gun',()=>{
+  const shots = []
+  const s = new Mission(korranLevels[0],(event,u,site,shot)=>{
+    if (event==='fire') shots.push(shot.weapon)
+  })
+  const raider = s.find('raider',false)
+  const enemy = s.add('raider',raider.p+3,true)
+  assert.equal(enemy.weapon,'raider')
+  run(s,20)
+  assert.deepEqual(shots,['burst','burst'])
+})
+
+test('a Breach Sled must brace again after moving and never splashes the next target',()=>{
+  const s = new Mission(korranLevels[0])
+  const c = s.level.grid.cell
+  const sled = s.add('sled',c(6,4),false)
+  const target = s.add('turret',c(11,4),true)
+  const neighbor = s.add('turret',c(11,5),true)
+  target.powered = neighbor.powered = false
+  assert.equal(s.command([sled],target.p,target),'')
+  run(s,15)
+  assert(sled.brace>0 && !s.shots.some(shot=>shot.weapon==='bolt'))
+  assert.equal(s.command([sled],c(7,4)),'')
+  assert.equal(sled.brace,0)
+  run(s,20)
+  assert(!s.shots.some(shot=>shot.weapon==='bolt'))
+  run(s,30)
+  assert.equal(target.hp,target.max-110)
+  assert.equal(neighbor.hp,neighbor.max)
+})
+
+test('one nearby escort takes part of direct truck damage but never splash',()=>{
+  const truck = unit('truck',8,8,false)
+  const guards = [unit('escortRig',8,6,false),unit('escortRig',8,10,false)]
+  for (const guard of guards) guard.setOrder({type:'escort',target:truck})
+  const shot = {weapon:'rocket',hostile:true,sx:12,sy:8,tx:truck.cx,ty:truck.cy}
+  impact(shot,[truck,...guards])
+  assert.equal(truck.max-truck.hp,26)
+  assert.deepEqual(guards.map(u=>u.max-u.hp),[17,0])
+  impact({...shot,weapon:'rover',tx:truck.cx+1},[truck,...guards])
+  assert(truck.max-truck.hp>26)
+  assert.deepEqual(guards.map(u=>u.max-u.hp),[17,0])
+})
 
 test('stationary rock cover modifies direct hits, not movement or vehicle armor', () => {
   const rifle = unit('rifle',8,13)

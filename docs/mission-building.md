@@ -1,6 +1,6 @@
-# Building a House Veyra mission
+# Building a campaign mission
 
-Read the task section and [Checks](#checks). Paths are relative to the project root. Use the matching chapter in the [campaign guide](house-veyra-campaign.md) for intent; proposals are not live rules.
+Read the task section and [Checks](#checks). Paths are relative to the project root. Use the matching chapter in the [Veyra](house-veyra-campaign.md) or [Korran](house-korran-campaign.md) guide for intent; proposals are not live rules.
 
 | Task | Start here |
 |---|---|
@@ -34,6 +34,9 @@ Read the task section and [Checks](#checks). Paths are relative to the project r
 
 ## Units
 
+- Korran's Forge and Spur Wagon change footprint without replacing the entity. Use `Mission.pack`, `deploymentError` and `deploy` rather than editing `blocked` directly. Check temporary reservations, paid queues, exit clearance and forward rock on both approaches. A wagon is a recruit even when deployed. Count queued wagons toward the limit.
+- Resolve attacks through `Entity.weapon`, not the model name. A Korran Raider uses `burst`, hostile Raiders retain `raider`. Never tie chapter victory to optional wreck repairs. Check both liberation and salvage routes in Bone Market.
+
 - **Lancer** (`lancer`): follow `recruits`, `producer`, `vehicles`, `damage`, price, duration and availability in `src/data/rules.ts`. It comes from a retrofitted Light Factory; enforce unlocks in the simulation as well as the panel. Give every weapon a role and an explicit weakness.
 - **Rifle Squad** (`rifle`): use the Barracks path. Check health, `infantry`, armor, mobility, cover and overrun eligibility in `src/sim/entity.ts`. Review `src/sim/combat.ts` for targeting, damage and impacts. Keep noncombat units out of armed behavior.
 - For enemy use, check `Attacker`, faction defaults, sentry versus mobile assignments and AI weapon handling. A player recruit is not automatically a legal enemy spawn.
@@ -51,7 +54,8 @@ Read the task section and [Checks](#checks). Paths are relative to the project r
 ## Campaign
 
 - Follow the [save migration note](house-veyra-campaign.md#implementation-handoff). Keep `src/campaign.ts` completion keys stable. Legacy `dune3000.complete` proves victory in 03 only, not completion of a longer campaign.
-- Update `levels`, menu buttons in `index.html`, launch handling in `src/main.ts` and `regions` plus shared edges in `src/ui/territoryMap.ts`. Keep numbered labels. Check one gain per first win, no loss on defeat, replay, old saves, blocked storage and Demo without writes.
+- Register the level in its house's ordered list and `chapterTitles`. `src/main.ts` assigns the nine menu slots by house. Update `regions` in `src/ui/territoryMap.ts`. Check house-local numbering, one gain per first win, no loss on defeat, replay, old saves, blocked storage and Demo without writes.
+- For Korran, use `src/data/korran.ts` for tier, starting forces and routes, `src/sim/korran.ts` for events and objectives, and `tests/korran.test.mjs` for outcomes. Pass allegiance explicitly when spawning Raiders. Use `src/three/livery.ts` for paint, not for targeting. Check Mill power and salvage recovery independently of harvested Spice.
 - `Mission.chapter` supplies story, optional status and alerts. See `src/sim/actOne.ts` and `tests/infrastructure.test.mjs` for optional tasks; `src/data/actTwo.ts`, `src/sim/operation.ts` and `tests/actTwo.test.mjs` for multi-stage objectives. Keep radar markers, checklist and victory predicates in sync.
 - For mobile deployment, recapture or split commands, see `src/data/actThree.ts`, `src/sim/finale.ts` and `tests/actThree.test.mjs`. Use `Mission.activeHQ` for the surviving command and `budget(site.p)` for local production. Do not assume west HQ loss always ends play.
 

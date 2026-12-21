@@ -113,8 +113,12 @@ class Mixer {
     const dx = (u.cx*width-v.centerX)*2/v.width, dy = (u.cy*height-v.centerY)*2/v.height
     return { pan: clamp(dx)*.8, level: 1/(1+.65*(dx*dx+dy*dy)) }
   }
-  play(cue: Cue, u?: Location, weapon?: Weapon) {
+  play(cue: Cue, u?: Location & {kind?: Entity['kind']}, weapon?: Weapon) {
     if (document.hidden) return
+    if (u?.kind === 'wagon') {
+      if (cue === 'pack') cue = 'foldGun'
+      if (cue === 'unfold') cue = 'unfoldGun'
+    }
     const now = this.ctx.currentTime
     const interval = cue === 'impact' ? .085 : .045
     if (now - (this.last.get(cue) ?? -1) < interval) return
@@ -200,7 +204,7 @@ class Mixer {
     if (document.hidden) return
     const {units, recentFire:combat, approaching:threat, level} = sim
     const progress = level.id==='firstLight' ? sim.delivered/level.quota :
-      level.id==='spiceWar' && sim.enemyIncome ? sim.enemyReserve/level.raid.cost : undefined
+      level.id==='spiceWar' && sim.enemyIncome ? sim.enemyReserve/level.raid.cost : sim.korran?.music
     this.score.update(combat ? 'combat' : threat ? 'warning' : 'explore',units,progress)
     const breeze = this.loops.get('wind')
     if (breeze) {
@@ -215,8 +219,10 @@ class Mixer {
     }
     const active = new Map<Entity,Loop>()
     for (const u of units) {
-      if (u.job?.ticks && u.powered) active.set(u,u.job.construction ? 'construction' : 'assembly')
-      else if (u.next !== undefined && u.kind==='lancer') active.set(u,'guard')
+      if (u.job?.ticks && u.powered && !u.packed && !u.transition && !(u.job.kind==='sled' && sim.recruitLock('sled')))
+        active.set(u,u.job.construction ? 'construction' : 'assembly')
+      else if (u.next !== undefined && (u.kind==='lancer' || u.kind==='wagon' || u.kind==='escortRig')) active.set(u,'guard')
+      else if (u.next !== undefined && (u.kind==='forge' || u.kind==='sled')) active.set(u,'rover')
       else if (u.next !== undefined && (u.kind === 'guard' || u.kind === 'raider' || u.kind === 'crawler' || u.kind === 'rover'))
         active.set(u,u.kind)
       else if (u.harvestActivity && units.some(site => site.kind === 'refinery' && site.hostile === u.hostile && site.operational && site.powered))
@@ -231,7 +237,7 @@ class Mixer {
     for (const u of nearest) {
       const { level,pan } = this.position(u)
       const name = active.get(u)!
-      const volume = level*(u.job ? .34 : name === 'drill' || name === 'unload' ? .32 : .21)
+      const volume = level*(name === 'construction' || name === 'assembly' ? .34 : name === 'drill' || name === 'unload' ? .32 : .21)
       const v = this.loops.get(u)
       if (v) {
         fade(v.pan,pan)

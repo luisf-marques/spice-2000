@@ -16,6 +16,26 @@ async function load(t,save) {
   return vite.ssrLoadModule(`/src/campaign.ts?attempt=${++attempt}`)
 }
 
+test('Korran unlocks independently and Demo never changes either save', async t => {
+  const save = new Map([['dune3000.completed.firstLight','true']])
+  const {korran,veyra,campaignResult,missionLabel} = await load(t,save)
+  assert.equal(korran.levels.length,9)
+  assert.equal(korran.unlocked.size,1)
+  assert.equal(missionLabel(korran.levels[0]),'Mission 01')
+  for (const level of korran.levels) campaignResult(level,true,true)
+  assert.equal(save.size,1)
+  assert.equal(korran.unlocked.size,1)
+  for (const [i,level] of korran.levels.entries()) {
+    assert(korran.unlocked.has(level))
+    assert.equal(campaignResult(level,false,false).after,i)
+    assert.equal(campaignResult(level,true,false).after,i+1)
+  }
+  assert.equal(veyra.unlocked.size,2)
+  const reload = await load(t,save)
+  assert.equal(reload.korran.completed,9)
+  assert.equal(reload.veyra.completed,1)
+})
+
 test('ownership follows first victories, not mission access, replays or losses', async t => {
   const save = new Map()
   const {levels,campaignResult,unlocked} = await load(t,save)

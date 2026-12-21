@@ -5,12 +5,29 @@ import type { Entity } from '../sim/entity'
 type Intensity = 'explore' | 'warning' | 'combat'
 const layers = ['base','threat','battle']
 const clanLayers = ['base','west','center','east']
+const witnessLayers = [...clanLayers,'battle']
 const finaleLayers = [...layers,'handover']
-const clanOpening = [.43,0,0,0]
 const levels: Record<Intensity,number[]> = {
   explore: [.68,0,0],
   warning: [.61,.48,0],
   combat: [.54,.44,.59]
+}
+
+function korranMix(id: Level['id'] | undefined, intensity: Intensity, progress = 0) {
+  const battle = intensity === 'combat' ? .58 : intensity === 'warning' ? .31 : 0
+  const p = Math.min(1,Math.max(0,progress))
+  const answer = p ? .16+.34*p : 0
+  switch (id) {
+    case 'redDust': return [.62,answer,battle]
+    case 'tollOfIron': return [.63-.35*p,.56*p,battle]
+    case 'lastTrain': return [.55,.51*(1-p),battle]
+    case 'boneMarket': return [.58,answer,battle]
+    case 'twoReceipts': return [.53,.53*p,battle]
+    case 'defaultDebt': return [.62-.22*p,.51*p,battle]
+    case 'rearGuard': return [.61-.46*p,.12+.49*p,battle]
+    case 'witnessStones': return [.54,0,0,0,battle]
+    case 'charterGate': return [.62-.15*p,answer,battle]
+  }
 }
 
 function arrangement(id: Level['id'] | undefined, units: readonly Entity[], intensity: Intensity, progress?:number) {
@@ -53,9 +70,15 @@ function arrangement(id: Level['id'] | undefined, units: readonly Entity[], inte
   return levels[intensity]
 }
 
+function opening(id?: Level['id']) {
+  if (id === 'nineKeys') return [.43,0,0,0]
+  return korranMix(id,'explore') ?? levels.explore
+}
+
 function download(id: Level['id']) {
   const controller = new AbortController()
-  const tracks = id === 'nineKeys' ? clanLayers : id === 'commonMeasure' ? finaleLayers : layers
+  const tracks = id === 'nineKeys' ? clanLayers : id === 'witnessStones' ? witnessLayers :
+    id === 'commonMeasure' ? finaleLayers : layers
   const files = Promise.all(tracks.map(async layer => {
     const name = `${id}-${layer}.ogg`
     const response = await fetch(`${import.meta.env.BASE_URL}audio/${name}`,{signal:controller.signal})
@@ -97,7 +120,7 @@ export class Score {
 
   async load(id: Level['id']) {
     this.mission = id
-    this.mix = id === 'nineKeys' ? clanOpening : levels.explore
+    this.mix = opening(id)
     this.valves = []
     this.decoy = undefined
     this.works = undefined
@@ -149,20 +172,21 @@ export class Score {
   update(intensity: Intensity, units?: readonly Entity[], progress?:number) {
     if (this.mission === 'commonMeasure' && !this.works)
       this.works = units?.find(u => u.kind === 'works')
-    let mix = levels[intensity]
+    const korran = korranMix(this.mission,intensity,progress)
+    let mix = korran ?? levels[intensity]
     if (this.mission === 'longWithdrawal' && units) {
       this.decoy ??= units.find(u => u.kind === 'truck' && u.p === longWithdrawal.decoy)
       const moving = units.some(u => u.kind === 'truck' && u.hostile && u.hp > 0 && u !== this.decoy)
       const deployed = units.some(u => u.kind === 'camp' && u.hp > 0)
       mix = [intensity === 'combat' ? .66 : intensity === 'warning' ? .54 : .36, moving ? .49 : 0, deployed ? .46 : 0]
-    } else if (this.mission === 'nineKeys') {
+    } else if (this.mission === 'nineKeys' || this.mission === 'witnessStones') {
       // Keep each house's part even if another house is removed from the simulation.
       if (!this.valves.length && units)
         this.valves = units.filter(u => u.kind === 'valve').sort((a,b) => a.cx-b.cx)
-      mix = [intensity === 'combat' ? .71 : intensity === 'warning' ? .57 : .43,0,0,0]
+      mix = korran ?? [intensity === 'combat' ? .71 : intensity === 'warning' ? .57 : .43,0,0,0]
       for (const [i,valve] of this.valves.entries())
         if (valve.captured && valve.hp > 0) mix[i+1] = intensity === 'combat' ? .24 : .35
-    } else if (units) mix = arrangement(this.mission,units,intensity,progress)
+    } else if (!korran && units) mix = arrangement(this.mission,units,intensity,progress)
     if (mix.every((value,i) => value === this.mix[i])) return
     this.mix = mix
     const now = Math.max(this.started,this.ctx.currentTime)
@@ -178,7 +202,7 @@ export class Score {
     if (!preserve) {
       this.request++
       this.offset = 0
-      this.mix = this.mission === 'nineKeys' ? clanOpening : levels.explore
+      this.mix = opening(this.mission)
     } else if (this.voices[0]?.source.loop) {
       this.offset = (this.offset+Math.max(0,now-this.started))%this.buffers[0].duration
     }

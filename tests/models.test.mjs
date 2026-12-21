@@ -5,20 +5,133 @@ import { createServer } from 'vite'
 
 const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false}})
 const { model, animateModel } = await vite.ssrLoadModule('/src/three/models.ts')
+const { faction } = await vite.ssrLoadModule('/src/three/livery.ts')
 const { Entity, SiteJob } = await vite.ssrLoadModule('/src/sim/entity.ts')
 const { vehicles } = await vite.ssrLoadModule('/src/data/rules.ts')
 const { firstLight } = await vite.ssrLoadModule('/src/data/firstLight.ts')
+const { korranLevels } = await vite.ssrLoadModule('/src/data/korran.ts')
 await vite.close()
 const grid = firstLight.grid
 
+test('house paint follows the opponent and capture, not the unit kind',() => {
+  const friendly = new Entity('raider',4,grid,false)
+  const enemy = new Entity('raider',5,grid,true)
+  const archive = new Entity('valve',8,grid,true)
+  assert.equal(faction(firstLight,friendly),'veyra')
+  assert.equal(faction(firstLight,enemy),'korran')
+  for (const level of korranLevels) {
+    assert.equal(faction(level,friendly),'korran')
+    assert.equal(faction(level,enemy),level.tier<=3?'veyra':'meridian')
+  }
+  const receipts = korranLevels.find(level=>level.id==='twoReceipts')
+  assert.equal(faction(receipts,archive),'meridian')
+  archive.captured = true
+  assert.equal(faction(receipts,archive),'korran')
+  const hull = paint => model('raider',paint).children.find(node=>!node.name).geometry
+  for (const other of ['veyra','korran']) {
+    assert.notDeepEqual(hull('meridian').attributes.position.array,hull(other).attributes.position.array)
+  }
+})
+
+test('convoy escort rolls on three axles and recoils with its short-range weapon',() => {
+  const rig = model('escortRig','korran')
+  const unit = new Entity('escortRig',10,grid)
+  const wheels = rig.children.filter(part=>part.name==='fineAxle')
+  assert.equal(wheels.length,3)
+  animateModel(rig,unit,0)
+  unit.next = 11
+  unit.progress = .125
+  unit.cooldown = vehicles.shield.cooldown
+  animateModel(rig,unit,1)
+  assert.ok(wheels.every(wheel=>wheel.rotation.z<0))
+  assert.ok(rig.getObjectByName('gun').position.x<0)
+  animateModel(rig,unit,1,true,true)
+  assert.ok(wheels.every(wheel=>wheel.rotation.z===0))
+  assert.ok(rig.getObjectByName('gun').position.x===0)
+})
+
+test('folding the Forge retracts its ramp and feet without changing another workshop',() => {
+  const workshop = model('forge','korran'), other = model('forge','korran')
+  const unit = new Entity('forge',10,grid)
+  unit.job = new SiteJob('raider')
+  animateModel(workshop,unit,0)
+  const width = group => new Box3().setFromObject(group,true).max.z
+  const foot = workshop.getObjectByName('outrigger')
+  const open = Math.abs(foot.position.z)
+  assert.ok(width(workshop)>.85 && width(workshop)<=1)
+  assert.ok(workshop.getObjectByName('busy').visible)
+  unit.transition = {toPacked:true,ticks:40,angle:0}
+  animateModel(workshop,unit,2)
+  const halfway = Math.abs(foot.position.z)
+  assert.ok(halfway<open)
+  assert.equal(workshop.getObjectByName('busy').visible,false)
+  animateModel(workshop,unit,2,true,true)
+  assert.equal(Math.abs(foot.position.z),open)
+  unit.transition = undefined
+  unit.packed = true
+  unit.size = 1
+  animateModel(workshop,unit,4)
+  assert.ok(width(workshop)<.5 && width(other)>.85)
+  assert.ok(Math.abs(foot.position.z)<halfway && workshop.getObjectByName('ramp').rotation.z>0)
+  unit.next = 11
+  unit.progress = .2
+  animateModel(workshop,unit,5)
+  assert.notEqual(workshop.getObjectByName('treads').position.x,0)
+  animateModel(workshop,new Entity('forge',10,grid),6)
+  assert.equal(width(workshop),width(other))
+  assert.ok(workshop.getObjectByName('ramp').rotation.z<0)
+})
+
+test('wagon keeps its base facing while tracking targets and stows its gun to travel',() => {
+  const unit = new Entity('wagon',10,grid), wagon = model('wagon','korran')
+  const mount = wagon.getObjectByName('mount')
+  unit.facing = Math.PI/2
+  unit.angle = Math.PI/3
+  unit.cooldown = vehicles.arc.cooldown
+  animateModel(wagon,unit,1)
+  assert.equal(wagon.rotation.y,-Math.PI/2)
+  assert.ok(mount.rotation.y>0 && wagon.getObjectByName('gun').position.x<0)
+  const raised = mount.position.y
+  unit.packed = true
+  animateModel(wagon,unit,2)
+  assert.ok(mount.position.y<raised && mount.rotation.y===0)
+  assert.ok(wagon.getObjectByName('gun').position.x===0)
+  assert.equal(wagon.getObjectByName('gun').visible,false)
+  unit.packed = false
+  animateModel(wagon,unit,3)
+  assert.ok(wagon.getObjectByName('gun').visible)
+})
+
+test('Breach Sled lowers its spades while braced, then resets for the next move',() => {
+  const unit = new Entity('sled',10,grid), sled = model('sled','korran')
+  unit.brace = 1
+  unit.cooldown = vehicles.bolt.cooldown
+  animateModel(sled,unit,1)
+  assert.ok(sled.getObjectByName('spade').rotation.z>0 && sled.getObjectByName('gun').position.x<0)
+  unit.brace = 0
+  animateModel(sled,unit,2,true,true)
+  assert.equal(sled.getObjectByName('spade').rotation.z,0)
+  assert.ok(sled.getObjectByName('gun').position.x===0)
+})
+
+test('Korran campaign models do not replace the original Veyra opponent templates',() => {
+  for (const kind of ['raider','hq','barracks','refinery','vault','wind','mast','barrier','crawler']) {
+    const geometry = industrial => model(kind,'korran',industrial).children.find(part=>!part.name).geometry
+    const legacy = geometry(false)
+    assert.notDeepEqual(geometry(true).attributes.position.array,legacy.attributes.position.array,kind)
+    assert.equal(geometry(false),legacy,kind)
+  }
+})
+
 test('mission structures occupy their two-tile footprint and idle without motion',() => {
   for (const [kind,part,axis] of [
+    ['reclaimer','crusher','rotation'], ['motorPool','fineCooler','rotation'], ['gantry','hammer','position'],
     ['bay','hoist','position'], ['pump','beam','rotation'], ['manifest','scan','rotation'],
     ['shelter','fineCooler','rotation'], ['workshop','fineCooler','rotation'],
     ['hangar','kite','position'], ['lodge','fineCooler','rotation'], ['camp','scan','rotation'],
     ['valve','handwheel','rotation'], ['link','scan','rotation'], ['works','sluice','position'],
   ]) {
-    const group = model(kind,false)
+    const group = model(kind,['reclaimer','motorPool','gantry'].includes(kind) ? 'korran' : 'veyra')
     const site = new Entity(kind,4,grid)
     const joint = group.getObjectByName(part)
     animateModel(group,site,1)
@@ -83,7 +196,7 @@ test('freight yard opens its shutter during dispatch and closes on blackout',() 
   assert.equal(door.scale.y,1)
 })
 
-test('only the carrier recoils; support units walk or roll without weapons',() => {
+test('the carrier recoils; support units walk or roll without weapons',() => {
   const carrier = model('carrier',false)
   const unit = new Entity('carrier',10,grid)
   unit.cooldown = vehicles.carrier.cooldown

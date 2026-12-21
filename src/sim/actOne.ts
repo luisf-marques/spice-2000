@@ -1,7 +1,7 @@
 import type { Level } from '../data/rules'
 import type { Mission } from './mission'
 
-type Chapter = Exclude<Level,{operation:true}>
+type Chapter = Exclude<Level,{operation:true}|{korran:true}>
 
 export class ActOne {
   private signal: 'waiting' | 'holding' | 'lost' = 'waiting'

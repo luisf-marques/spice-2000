@@ -1,15 +1,34 @@
 import * as T from 'three'
 import { ground, paintSand, seeded } from '../art'
-import { width as W, height as H, type Level } from '../data/rules'
+import { width as W, height as H, type KorranId, type Level } from '../data/rules'
 import { noise } from '../sandstone'
 import type { Mission } from '../sim/mission'
+import { wreckModel } from './models'
 
 const groundTint: Partial<Record<Level['id'], number>> = {
   dryCrossing: 0xffd29e, brassGauge: 0xd4e8ff,
   longWithdrawal: 0xffc7af, nineKeys: 0xffedc3, commonMeasure: 0xd9f0ee,
 }
 
-function landscape({grid,id}:Level,limit:number) {
+type Exposure = { sun:number, offset:[number,number,number], sand:number, drift:number, strata:number }
+const exposures:Record<KorranId,Exposure> = {
+  redDust:       { sun:0xffd6ad, offset:[-27,27,-15], sand:0xffb797, drift: .91, strata:.77 },
+  tollOfIron:    { sun:0xffefda, offset:[ 21,32,-17], sand:0xe8caba, drift:-.57, strata:.54 },
+  lastTrain:     { sun:0xffbf86, offset:[-35,20, -9], sand:0xd5c8d9, drift: .28, strata:.45 },
+  boneMarket:    { sun:0xfff4cb, offset:[-10,39,-12], sand:0xffefe2, drift:1.14, strata:.85 },
+  twoReceipts:   { sun:0xddefff, offset:[ 25,24,-24], sand:0xcccfff, drift:-.87, strata:.71 },
+  defaultDebt:   { sun:0xffdda2, offset:[-29,26, 11], sand:0xe4b197, drift: .47, strata:.47 },
+  rearGuard:     { sun:0xffa989, offset:[ 32,21,-14], sand:0xbdbbda, drift:-.31, strata:.38 },
+  witnessStones: { sun:0xe6faff, offset:[-13,37,-12], sand:0xeaecff, drift:-1.2, strata:.96 },
+  charterGate:   { sun:0xffe6bb, offset:[-23,30,-22], sand:0xffdaa7, drift: .77, strata:.66 },
+}
+
+export function exposure(level:Level) {
+  return 'korran' in level ? exposures[level.id] : undefined
+}
+
+function landscape(level:Level,limit:number) {
+  const {grid,id} = level, light = exposure(level)
   const {cols,rows} = grid
   const canvas = document.createElement('canvas')
   const scale = Math.max(1,Math.min(2,Math.floor(limit/Math.max(cols*W,rows*H))))
@@ -23,26 +42,35 @@ function landscape({grid,id}:Level,limit:number) {
   surface.rotateX(-Math.PI/2)
   surface.translate(cols/2,0,rows/2)
   const v = surface.attributes.position
+  const bands = light && new T.BufferAttribute(new Float32Array(v.count*3),3)
   for (let i=0;i<v.count;i++) {
     const x = v.getX(i), z = v.getZ(i)
     const col = Math.min(canvas.width-1,Math.round(x*W*scale))
     const row = Math.min(canvas.height-1,Math.round(z*H*scale))
     const rock = relief[row*canvas.width+col]
-    const drift = Math.sin(z*2.15+x*.6+noise(x*.6,z*.45)*2)
+    const drift = Math.sin(z*2.15+x*(light?.drift ?? .6)+noise(x*.6,z*.45)*2)
+    if (light && bands) {
+      // Follow exposed rock contours without darkening buildable flats.
+      const ledge = T.MathUtils.smoothstep(rock,11,16)
+      const tone = 1-ledge*(1-light.strata+.079*Math.sin(rock*1.65+drift))
+      bands.setXYZ(i,tone,tone,tone)
+    }
     // Traversable cells stay just below the zero plane used by wheels and decals.
     const dune = -.014*(1+drift)
     v.setY(i,rock>11 ? (rock-11)/30 : rock>2 ? 0 : dune)
   }
+  if (bands) surface.setAttribute('color',bands)
   surface.computeVertexNormals()
-  const color = groundTint[id] ?? 0xffffff
+  const color = light?.sand ?? groundTint[id] ?? 0xffffff
   const mesh = new T.Mesh(surface,new T.MeshStandardMaterial({
-    color,map,bumpMap:map,bumpScale:.026,roughness:id==='emptyFreight' ? .72 : .96
+    color,map,vertexColors:!!bands,bumpMap:map,bumpScale:.026,roughness:id==='emptyFreight' ? .72 : .96
   }))
   mesh.receiveShadow = mesh.castShadow = true
   return mesh
 }
 
-function outskirts({grid:{cols,rows},id}:Level,sides:boolean,sign:number,depth:number) {
+function outskirts(level:Level,sides:boolean,sign:number,depth:number) {
+  const {grid:{cols,rows},id} = level
   const span = sides ? rows : cols
   const edge = sign<0 ? 0 : sides ? cols : rows
   const strip = document.createElement('canvas')
@@ -76,7 +104,7 @@ function outskirts({grid:{cols,rows},id}:Level,sides:boolean,sign:number,depth:n
   surface.setAttribute('color',colors)
   surface.computeVertexNormals()
   return new T.Mesh(surface,new T.MeshStandardMaterial({
-    color:groundTint[id] ?? 0xffffff,map,bumpMap:map,bumpScale:.026,vertexColors:true
+    color:exposure(level)?.sand ?? groundTint[id] ?? 0xffffff,map,bumpMap:map,bumpScale:.026,vertexColors:true
   }))
 }
 
@@ -125,6 +153,7 @@ function seam(level:Level,p:number) {
 }
 
 export class Terrain extends T.Group {
+  private debris: T.Group[] = []
   private fields = new Map<number,T.Group>()
   private borders = new Map<boolean,T.Group>()
   constructor(private level:Level,limit:number) {
@@ -150,6 +179,19 @@ export class Terrain extends T.Group {
     }
   }
   update(sim:Mission) {
+    const {x,y} = this.level.grid
+    while (this.debris.length < sim.wrecks.length) {
+      const wreck = this.debris[0]?.clone() ?? wreckModel()
+      this.debris.push(wreck)
+      this.add(wreck)
+    }
+    this.debris.forEach((wreck,index) => {
+      const site = sim.wrecks[index]
+      wreck.visible = !!site
+      if (!site) return
+      wreck.position.set(x(site.p)+.5,0,y(site.p)+.5)
+      wreck.rotation.y = site.p * 2.4
+    })
     for (const [p,bed] of this.fields) {
       const remaining = (sim.deposits.get(p) ?? 0)/this.level.stock.get(p)!
       bed.visible = remaining>0 || sim.replenishes(p)

@@ -41,6 +41,13 @@ def tone(instrument, note, frames):
         sound = np.sin(phase)*np.exp(-5*t)+.5*np.sin(2.72*phase)*np.exp(-10*t)
         sound += (.25*np.sin(4.17*phase)+.8*band(noise,800,3800))*np.exp(-35*t)
         sound *= np.minimum(1,t/.002)*np.minimum(1,(t[-1]-t)/.06)
+    elif instrument in ('iron','bell'):
+        decay = 4 if instrument == 'iron' else .85
+        sound = np.sin(phase)*np.exp(-decay*t)
+        for ratio, strength in [(1.006,.38),(2.41,.47),(3.92,.24),(6.13,.14)]:
+            sound += strength*np.sin(ratio*phase)*np.exp(-ratio*decay*t)
+        sound += 1.2*band(noise,600,4600)*np.exp(-65*t)
+        sound *= np.minimum(1,t/.002)*np.minimum(1,(t[-1]-t)/.11)
     elif instrument in ('bow','mute'):
         phase += .2*swell*np.sin(TAU*5.3*t)+.21*np.sin(TAU*.71*t)
         sound = np.sin(phase)+.43*np.sin(2*phase)+.29*np.sin(3*phase)
@@ -357,6 +364,166 @@ class Handover(Theme):
             self.play(b+offset,'voice',root+interval,length,.145,.26)
 
 
+class Pump(Theme):
+    accents = (0,.75,2.5)
+
+    def base(self, b, root, section):
+        self.play(b-6,'drone',root,28,.19)
+        for bar in range(4):
+            start = b+4*bar
+            for offset, interval in [(0,0),(.75,7),(2.5,3),(3,0)]:
+                self.play(start+offset,'mute',root+interval,1.5,.35,-.18)
+            self.play(start,'skin',root,2,.28)
+            self.play(start+2.5,'skin',root+12,1,.14,.3)
+        if section%3 != 2:
+            for offset, interval, length in [(0,12,4),(3,19,3),(5.5,15,2)]:
+                self.play(b+offset,'horn',root+interval,length,.15,-.37)
+
+    def threat(self, b, root, section):
+        for bar in range(4):
+            for offset, interval in [(.75,19),(1.5,24),(3,15 if bar%2 else 12)]:
+                self.play(b+4*bar+offset,'iron',root+interval,1.6,.21,.48 if bar%2 else -.48)
+
+
+class Toll(Theme):
+    accents = (0,1.5,2,3.75)
+
+    def base(self, b, root, section):
+        self.play(b-5,'reed',root,26,.15)
+        for i, offset in enumerate((0,.5,2.75,6,6.5,10,12.75)):
+            self.play(b+offset,'horn',root+(24 if i%2 else 19),.93,.19,(-1)**i*.58)
+            self.play(b+offset,'gauge',root+31,.75,.07)
+
+    def threat(self, b, root, section):
+        for i in range(16):
+            self.play(b+i,'skin',root+7,1.75,.38 if i%4==0 else .23)
+            self.play(b+i+.5,'mute',root+(12 if i%2 else 19),.9,.19,.28)
+        self.play(b+7,'horn',root+12,8,.13,-.3)
+
+
+class Train(Theme):
+    accents = (0,1.25,2.75,3.5)
+
+    def base(self, b, root, section):
+        self.play(b-8,'drone',root,32,.18)
+        self.play(b-2,'bow',root+7,15,.09,.3)
+        for offset, interval, length in [(2,24,5),(6,22,2),(8,17,6)]:
+            self.play(b+offset,'reed',root+interval,length,.18,-.35)
+
+    def threat(self, b, root, section):
+        for i in range(8):
+            start = b+2*i
+            self.play(start,'skin',root+5,1.3,.35,-.3)
+            self.play(start+.25,'skin',root+17,1,.24,.35)
+            self.play(start+1,'mute',root+(12,15,19,17)[i%4],1,.23)
+            self.play(start+1.25,'iron',root+12,.74,.14,.38)
+
+
+class Market(Theme):
+    accents = (0,.5,1.5,3)
+
+    def base(self, b, root, section):
+        self.play(b-4,'bow',root,21,.16,-.24)
+        self.play(b+5,'reed',root+7,11,.09,.45)
+        for offset, interval in [(0,19),(1,22),(4.5,15),(8,19),(9,22),(10,24),(13,19)]:
+            self.play(b+offset,'mute',root+interval,1.6,.25,-.47)
+            self.play(b+offset,'skin',root+7,1.5,.16)
+
+    def threat(self, b, root, section):
+        for bar in range(4):
+            for offset, interval in [(0,12),(.5,19),(2,15),(3.25,12)]:
+                start = b+4*bar+offset
+                self.play(start,'iron',root+interval,1.75,.33,.44)
+                self.play(start+.04,'skin',root,1.5,.27,-.2)
+
+
+class Receipts(Theme):
+    accents = (0,2.5,3.25)
+
+    def base(self, b, root, section):
+        self.play(b-7,'drone',root,30,.18)
+        for offset, interval, length in [(0,12,5),(4,15,4),(7,17,2),(9,19,4),(12,12,4)]:
+            self.play(b+offset,'bow',root+interval,length,.13,-.53)
+        self.play(b+8,'bell',root+31,5,.035,.28)
+
+    def threat(self, b, root, section):
+        for offset, interval, length in [(1,31,3),(3.5,27,2),(5,24,4),(9,22,4),(12,24,4)]:
+            self.play(b+offset,'bow',root+interval,length,.15,.53)
+            self.play(b+offset,'mute',root+interval-12,1.5,.19,.35)
+
+
+class Chains(Theme):
+    accents = (0,.75,1,2,2.75)
+
+    def base(self, b, root, section):
+        self.play(b-6,'drone',root,28,.19)
+        for start in (b,b+8):
+            for offset, interval in [(0,7),(1.5,12),(2,13),(5,7)]:
+                self.play(start+offset,'horn',root+interval,1.4,.21,-.37)
+                self.play(start+offset,'skin',root,2,.21,.21)
+
+    def threat(self, b, root, section):
+        for start in (b,b+8):
+            for offset, interval, length in [(2.5,19,2),(4,17,2),(5.5,15,1.5),(6.5,12,2)]:
+                self.play(start+offset,'horn',root+interval,length,.19,.44)
+            for offset in (3,4,6,7):
+                self.play(start+offset,'iron',root+12,1,.15)
+
+
+class Retreat(Theme):
+    def column(self, b, root, pan):
+        for bar in range(4):
+            for i, offset in enumerate((0,.75,1.5,3,3.25) if pan<0 else (.5,1,2,2.5,3.75)):
+                self.play(b+4*bar+offset,'skin',root+7*(i%2),1.6,.43 if i in (0,2) else .24,pan)
+
+    def base(self, b, root, section):
+        self.column(b,root,-.52)
+        self.play(b-6,'reed',root+7,28,.12)
+
+    def threat(self, b, root, section):
+        self.column(b,root+5,.52)
+        self.play(b+4,'horn',root+12,8,.14,.26)
+
+    def battle(self, b, root, section):
+        for i in range(8):
+            self.play(b+2*i,'bow',root+(19,17,15,12)[i%4],2.4,.17,(-1)**i*.31)
+            self.play(b+2*i,'skin',root,2,.48)
+            self.play(b+2*i+1.5,'iron',root+12,1,.23)
+
+
+class Witness(Theme):
+    layers = ('base','west','center','east','battle')
+    accents = (0,1.75,3.5)
+
+    def base(self, b, root, section):
+        self.play(b-8,'drone',root,32,.16)
+        self.play(b-4,'reed',root+12,18,.09,-.35)
+        for offset, interval in [(1,19),(6,22),(11,24)]:
+            self.play(b+offset,'voice',root+interval,5,.105,.24)
+
+    def west(self, b, root, section):
+        for offset in (0,4,8,12):
+            self.play(b+offset,'bell',root+24,5,.18,-.63)
+
+    def center(self, b, root, section):
+        for offset in (1.5,5.5,9.5,13.5):
+            self.play(b+offset,'bell',root+31,5,.17)
+
+    def east(self, b, root, section):
+        for offset in (3,7,11,15):
+            self.play(b+offset,'bell',root+34,5,.16,.63)
+
+
+class Charter(Pump):
+    accents = (0,1.5,2.5,3)
+
+    def threat(self, b, root, section):
+        self.play(b-3,'reed',root+7,22,.13,.18)
+        for offset, interval, length in [(7,27,3),(9,31,3),(11,29,2),(12.5,24,4)]:
+            self.play(b+offset,'voice',root+interval,length,.2,.46)
+            self.play(b+offset,'bell',root+interval,4,.068,-.43)
+
+
 if __name__ == '__main__':
     OUTPUT.mkdir(exist_ok=True)
     scores = {
@@ -369,6 +536,15 @@ if __name__ == '__main__':
         'longWithdrawal': (Withdrawal,104,[26,29,26,24,31,29,24,26],3007),
         'nineKeys': (Keys,78,[28,31,26,28,33,31,28,26],3008),
         'commonMeasure': (Measure,80,[26,31,29,24,26,22,24,26],3009),
+        'redDust': (Pump,72,[29,29,25,27,32,27],4001),
+        'tollOfIron': (Toll,88,[27,28,27,24,30,28],4002),
+        'lastTrain': (Train,108,[26,29,24,26,31,29],4003),
+        'boneMarket': (Market,84,[28,25,30,28,31,25],4004),
+        'twoReceipts': (Receipts,66,[25,28,30,23,25,32],4005),
+        'defaultDebt': (Chains,96,[30,26,29,30,25,28],4006),
+        'rearGuard': (Retreat,112,[24,26,27,22,29,26],4007),
+        'witnessStones': (Witness,76,[28,31,26,33,31,26],4008),
+        'charterGate': (Charter,80,[29,29,25,27,32,34,27,29],4009),
     }
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('scores',nargs='*')

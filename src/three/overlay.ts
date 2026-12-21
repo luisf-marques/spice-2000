@@ -51,6 +51,18 @@ export class TacticalOverlay {
     c.arc(x,y,r,0,Math.PI*2)
     c.fill()
   }
+  marker(symbol:string,x:number,y:number,zoom:number) {
+    const c = this.ctx
+    c.save()
+    c.translate(x,y)
+    c.scale(1/zoom,1/zoom)
+    this.fillStyle(0x17151d,.9).fillCircle(0,0,8)
+    this.fillStyle(0xffda61)
+    c.font = 'bold 12px monospace'
+    c.textAlign = 'center'
+    c.fillText(symbol,0,4)
+    c.restore()
+  }
   lineBetween(x:number,y:number,a:number,b:number) {
     const c = this.ctx
     c.beginPath()

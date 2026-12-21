@@ -12,6 +12,7 @@ const { step } = await load('sim/entity')
 const { firstLight } = await load('data/firstLight')
 const { brokenSignal } = await load('data/brokenSignal')
 const { spiceWar } = await load('data/spiceWar')
+const { korranLevels } = await load('data/korran')
 await vite.close()
 
 function run(s,seconds) {
@@ -21,6 +22,158 @@ function build(s,kind,x,y) {
   assert.equal(s.build(kind,s.level.grid.cell(x,y)),'')
   run(s,durations[kind])
 }
+
+test('only powered Korran mills credit hostile vehicle wrecks, once, separately from Spice',()=>{
+  const s = new Mission(korranLevels[0])
+  const start = s.credits
+  const wreck = (kind,hostile) => {
+    s.add(kind,s.level.grid.cell(44,6),hostile).hp = 0
+    s.tick()
+  }
+  wreck('raider',false)
+  wreck('rocket',true)
+  wreck('turret',true)
+  assert.equal(s.credits,start)
+  wreck('raider',true)
+  s.tick()
+  assert.equal(s.credits,start+50)
+  s.find('wind').hp = 0
+  s.tick()
+  wreck('guard',true)
+  assert.equal(s.salvage,50)
+  build(s,'wind',2,9)
+  for (let i=0;i<15;i++) wreck('guard',true)
+  assert.equal(s.salvage,600)
+  assert.equal(s.credits,start+600-cost.wind)
+  assert.equal(s.delivered,0)
+  assert.equal(s.stored,0)
+})
+
+test('Korran replaces its screen from separate producers without unlocking Veyra units',()=>{
+  const s = new Mission(korranLevels[2])
+  for (const u of s.units) if (!u.hostile && u.fighter) u.hp = 0
+  s.tick()
+  assert.match(s.train('guard'),/Unavailable/)
+  assert.match(s.train('engineer'),/Unavailable/)
+  assert.equal(s.train('raider'),'')
+  assert.equal(s.train('escortRig'),'')
+  run(s,durations.escortRig)
+  const raider = s.find('raider',false), rig = s.find('escortRig')
+  assert(raider.fighter && rig.fighter && raider.speed>rig.speed)
+  assert.equal(rig.armor,'heavy')
+  assert.match(new Mission(spiceWar).train('raider'),/Unavailable/)
+})
+
+test('the same Forge crosses a pass and resumes its paid queue with no duplicate or refund',()=>{
+  const s = new Mission(korranLevels[1])
+  const forge = s.find('forge'), c = s.level.grid.cell
+  const paid = s.credits-cost.raider
+  assert.equal(s.train('raider'),'')
+  run(s,1)
+  const remaining = forge.job.ticks
+  forge.hp -= 40
+  forge.rally = c(15,14)
+  assert.equal(s.pack(forge),'')
+  run(s,4)
+  assert(forge.mobile && !forge.canRally && !s.blocked.has(forge.p))
+  assert.match(s.buildError('forge'),/Already/)
+  assert.match(s.deploy(forge,c(20,18)),/rock/)
+  assert.match(s.deploy(forge,s.hq.p),/occupied/)
+  assert.equal(s.deploy(forge,c(15,14)),'')
+  for(let i=0;i<500 && !forge.transition;i++) s.tick()
+  assert(forge.transition)
+  assert.equal(forge.p,c(15,14))
+  assert(forge.cells.every(p=>s.blocked.has(p)))
+  assert.equal(forge.job.ticks,remaining)
+  assert.equal(s.funds,paid)
+  run(s,8)
+  assert.equal(forge.rally,undefined)
+  assert.equal(forge.hp,forge.max-40)
+  assert.equal(s.find('forge'),forge)
+  assert.equal(forge.job,undefined)
+  assert.equal(s.units.filter(u=>u.kind==='raider' && !u.hostile).length,3)
+})
+
+test('unfold cancellation and destruction release reservations; packing works without power',()=>{
+  const s = new Mission(korranLevels[1])
+  const forge = s.find('forge'), footprint = forge.cells
+  s.find('wind').hp = 0
+  s.tick()
+  assert(!forge.powered)
+  assert.equal(s.pack(forge),'')
+  run(s,4)
+  assert.equal(s.deploy(forge,forge.p),'')
+  s.cancelTransition(forge)
+  assert(forge.mobile && footprint.every(q=>!s.blocked.has(q)))
+  assert.equal(s.deploy(forge,forge.p),'')
+  forge.hp=0
+  s.tick()
+  assert(footprint.every(q=>!s.blocked.has(q)))
+  assert.equal(s.build('forge',forge.p),'')
+})
+
+test('two-wagon limit counts queue, travel and deployed forms; guns need grid power and facing',()=>{
+  const s = new Mission(korranLevels[2])
+  assert.equal(s.train('wagon'),'')
+  assert.equal(s.train('wagon'),'')
+  assert.match(s.train('wagon'),/Limit/)
+  run(s,14)
+  const wagon = s.find('wagon')
+  assert(wagon.packed && wagon.mobile && !wagon.weapon)
+  assert.equal(s.deploy(wagon,wagon.p,0),'')
+  run(s,4)
+  assert.equal(wagon.weapon,'arc')
+  assert.equal(s.load,145)
+  assert.match(s.train('wagon'),/Limit/)
+  const rear = s.add('rifle',wagon.p-1,true)
+  const front = s.add('rifle',wagon.p+2,true)
+  s.tick()
+  assert(s.shots.some(shot=>shot.weapon==='arc' && shot.tx===front.cx))
+  assert(!wagon.covers(rear.cx,rear.cy))
+  assert(wagon.covers(wagon.cx+1,wagon.cy+Math.sqrt(3)*56/40))
+  s.find('wind').hp = 0
+  s.tick()
+  assert(!wagon.powered)
+})
+
+test('losing the Gantry pauses an active Sled until tooling returns',()=>{
+  const s = new Mission(korranLevels[8])
+  const forge = s.find('forge'), gantry = s.find('gantry')
+  assert.equal(s.train('sled'),'')
+  gantry.hp = 0
+  run(s,3)
+  assert.equal(forge.job.ticks,durations.sled/step)
+  build(s,'gantry',3,28)
+  run(s,durations.sled)
+  assert(s.find('sled'))
+})
+
+test('wrecks work without a Mill, reject competing claims, interrupt and expire without healing twice',()=>{
+  const s = new Mission(korranLevels[0])
+  const [a,b] = s.units.filter(u=>u.kind==='raider')
+  a.hp = b.hp = 40
+  s.find('reclaimer').hp = 0
+  const p = a.p+1
+  s.add('raider',p,true).hp=0
+  s.tick()
+  assert.equal(s.salvage,0)
+  assert.equal(s.command([a],p),'')
+  assert.match(s.command([b],p),/claimed/)
+  run(s,2)
+  a.hit = .14
+  run(s,.2)
+  assert.equal(a.hp,40)
+  assert(!s.wrecks[0].claim)
+  assert.equal(s.command([a],p),'')
+  run(s,4)
+  assert.equal(a.hp,66)
+  assert.equal(s.wrecks.length,0)
+  s.add('raider',p,true).hp=0
+  s.tick()
+  run(s,45)
+  assert.equal(s.wrecks.length,0)
+  assert.equal(a.hp,66)
+})
 
 test('First Light rewards surviving Scouts without requiring them or banked credits',()=>{
   for (const lost of [false,true]) {

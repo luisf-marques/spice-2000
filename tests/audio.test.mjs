@@ -4,7 +4,7 @@ import test from 'node:test'
 import { createServer } from 'vite'
 
 const vite = await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false}})
-const { combatReport, renderReport } = await vite.ssrLoadModule('/src/audio/sounds.ts')
+const { combatReport, renderReport, synth } = await vite.ssrLoadModule('/src/audio/sounds.ts')
 const { Score } = await vite.ssrLoadModule('/src/audio/score.ts')
 const { longWithdrawal } = await vite.ssrLoadModule('/src/data/actThree.ts')
 await vite.close()
@@ -119,11 +119,38 @@ test('a deployed post sustains siege strings alongside any surviving chase', asy
   assert.equal(starts.length,3)
 })
 
-test('valves have independent voices across recapture, destruction and pause', async t => {
+test('Korran objective parts adapt independently of battle without restarting', async t => {
+  const {score,gains,starts} = scoreHarness(t)
+  for (const id of ['redDust','tollOfIron','lastTrain','boneMarket','twoReceipts','defaultDebt','rearGuard','charterGate']) {
+    starts.length = 0
+    await score.load(id)
+    score.start()
+    const [base,part,battle] = gains.slice(-3)
+    const opening = part.value
+    const initialBase = base.value
+    score.update('warning',[],.5)
+    const half = part.value
+    const warning = battle.value
+    assert.ok(warning>0)
+    score.update('combat',[],1)
+    assert.ok(battle.value>warning)
+    const full = part.value
+    assert.ok(id==='lastTrain' ? opening>half && half>full : opening<half && half<full, id)
+    if (id==='rearGuard' || id==='tollOfIron') assert.ok(base.value<initialBase)
+    score.update('explore',[],1)
+    assert.equal(battle.value,0)
+    assert.equal(part.value,full)
+    assert.equal(starts.length,3)
+    score.stop(false)
+  }
+})
+
+for (const id of ['nineKeys','witnessStones']) test(`${id} valves have independent voices across recapture, destruction and pause`, async t => {
   const {score,context,starts,gains} = scoreHarness(t)
   const valves = [1,2,3].map(cx=>({kind:'valve',cx,hp:1,captured:false}))
-  const voices = () => gains.slice(-3).map(g=>g.value>0)
-  const loading = score.load('nineKeys')
+  const layers = id==='nineKeys' ? 4 : 5
+  const voices = () => gains.slice(-layers).slice(1,4).map(g=>g.value>0)
+  const loading = score.load(id)
   score.start()
   score.update('explore',valves)
   await loading
@@ -134,6 +161,7 @@ test('valves have independent voices across recapture, destruction and pause', a
   valves[0].captured = false
   score.update('combat',valves)
   assert.deepEqual(voices(),[false,false,true])
+  if (id==='witnessStones') assert.ok(gains.at(-1).value>0)
   valves[0].hp = 0
   valves[1].captured = true
   score.update('explore',valves.slice(1))
@@ -142,8 +170,8 @@ test('valves have independent voices across recapture, destruction and pause', a
   score.stop(true)
   score.start()
   assert.deepEqual(voices(),[false,true,true])
-  assert.equal(starts.length,8)
-  assert.ok(starts.slice(4).every(([,offset])=>offset===2))
+  assert.equal(starts.length,2*layers)
+  assert.ok(starts.slice(layers).every(([,offset])=>offset===2))
 })
 
 test('the link unifies the meters but only handover plays the coda', async t => {
@@ -183,6 +211,8 @@ test('weapon rather than faction determines gunfire; hit and miss remain distinc
     assert.equal(combatReport('enemyFire',weapon),combatReport(cue,weapon))
   }
   assert.notEqual(combatReport('fire','lancer'),combatReport('fire','guard'))
+  assert.equal(combatReport('siege','bolt'),'bolt')
+  assert.equal(combatReport('siege'),'rover')
   assert.notEqual(combatReport('impact','guard'),combatReport('miss','guard'))
   assert.equal(combatReport('move'),undefined)
 })
@@ -190,7 +220,7 @@ test('weapon rather than faction determines gunfire; hit and miss remain distinc
 test('combat variations have a clean envelope and headroom, with softer sand misses',() => {
   const energy = samples => samples.reduce((sum,x)=>sum+x*x,0)/samples.length
   const powers = {}
-  for (const name of ['rifle','rocket','turret','guard','raider','lancer','rover','impact','miss']) {
+  for (const name of ['rifle','rocket','turret','guard','raider','lancer','rover','burst','shield','bolt','arc','impact','miss']) {
     const data = renderReport(ctx,name).getChannelData(0)
     assert.equal(Math.abs(data[0]),0)
     assert.equal(Math.abs(data.at(-1)),0)
@@ -200,4 +230,19 @@ test('combat variations have a clean envelope and headroom, with softer sand mis
     assert.ok(energy(data.slice(0,2400))>energy(data.slice(-2400))*10)
   }
   assert.ok(powers.miss<powers.impact)
+})
+
+test('Forge locks, folding guns and field repairs remain distinct without noise',t => {
+  const random = Math.random
+  Math.random = () => .5
+  t.after(() => { Math.random = random })
+  const clips = []
+  for (const cue of ['deploy','pack','unfold','foldGun','unfoldGun','repair']) {
+    const samples = synth(ctx,cue).getChannelData(0)
+    assert.equal(Math.abs(samples[0]),0)
+    assert.equal(Math.abs(samples.at(-1)),0)
+    assert.ok(samples.some(x=>Math.abs(x)>.1))
+    for (const other of clips) assert.ok(samples.length!==other.length || samples.some((x,i)=>x!==other[i]))
+    clips.push(samples)
+  }
 })

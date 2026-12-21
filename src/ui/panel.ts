@@ -1,4 +1,4 @@
-import { available, buildingNames, buildings, capacity, cost, coverReduction, demand, generation, limits, producer, productionLimit, recruits, vaultStorage, type Building } from '../data/rules'
+import { available, buildingNames, buildings, capacity, cost, coverReduction, demand, generation, isRecruit, limits, producer, productionLimit, recruits, vaultStorage, type Building } from '../data/rules'
 import type { Mission } from '../sim/mission'
 import { directDamage } from '../sim/combat'
 import type { Action, Entity, SiteJob } from '../sim/entity'
@@ -8,11 +8,14 @@ const tip = get('tip')
 const panel = get('panel')
 const toggle = get('collapse')
 const actions = { f:'advance', e:'escort', c:'overrun', x:'stop', v:'hold', t:'return' } as const
-const names = { ...buildingNames, carrier:'Shield Carrier', engineer:'Field Engineer', truck:'Truck',
+const names = { ...buildingNames, wagon:'Spur Wagon', sled:'Breach Sled', escortRig:'Escort Rig', carrier:'Shield Carrier', engineer:'Field Engineer', truck:'Truck',
   camp:'Fortified Command',eastHQ:'East HQ',radio:'Clan Radio',valve:'Valve House',bunker:'Command Bunker',link:'Central Link',works:'Headworks',
   pump:'Pumping Station', manifest:'Freight Manifest', shelter:'Clan Shelter', workshop:'Workshop',
   lancer:'Lancer', hq:'HQ', rifle:'Rifle Squad', rocket:'Rocket Troops', guard:'Scout Car', crawler:'Crawler', raider:'Raider', rover:'Siege Rover', relay:'Relay', depot:'Depot' }
 const roles = {
+  escortRig:'Escort a truck within 2 tiles to absorb 40% of a direct hit (max 25).',
+  wagon:'Deploy on rock for a 120-degree firing arc. Pack to turn. Limit two.',
+  sled:'Brace for one second to fire a precision bolt at range 3-7. No splash.',
   carrier:'Heavy armor, short range. Screen rockets and siege vehicles.',
   engineer:'Right-click a marked structure to capture it intact.',
   truck:'Set a rally point. Deploys rifle and rocket teams on arrival.',
@@ -27,7 +30,7 @@ const roles = {
 const health = document.querySelector<HTMLProgressElement>('#health')!
 const delivered = document.querySelector<HTMLProgressElement>('#delivered')!
 const number = new Intl.NumberFormat('en-US')
-export type CommandMode = Action | 'rally'
+export type CommandMode = Action | 'rally' | 'deploy' | 'repair'
 
 export function productionContext(selected: Entity[]) {
   if (!selected.length) return 'hq'
@@ -126,7 +129,7 @@ export function bindPanel(issue: (action: Action, append: boolean) => void, grou
       selectArmy()
       return
     }
-    const control = key==='h' ? toggle : [...buildings,...recruits,'retrofit','patrol'].map(get)
+    const control = key==='h' ? toggle : [...buildings,...recruits,'retrofit','patrol','transform','rotate','repair'].map(get)
       .find(el => !el.hidden && el.getAttribute('aria-keyshortcuts')?.toLowerCase()===key)
     if (control) {
       hide()
@@ -150,6 +153,20 @@ function command(id: string, status: string, explanation: string, unavailable: b
   }
 }
 
+function queueLabel(queue: Entity['production']) {
+  const groups: string[] = []
+  for (let start = 0; start < queue.length;) {
+    const kind = queue[start]
+    let end = start + 1
+    while (queue[end] === kind) end++
+    const name = names[kind].split(' ')[0]
+    const count = end - start
+    groups.push(count === 1 ? name : `${name} ×${count}`)
+    start = end
+  }
+  return groups.join(' → ')
+}
+
 function progress(id: string, job?: SiteJob) {
   const el = get(id)
   el.classList.toggle('training',!!job)
@@ -162,10 +179,12 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   mode: CommandMode, groups: Map<number,Entity[]>, hovered?: Entity) {
   const crawler = s.find('crawler')
   const siege = s.level.id !== 'firstLight', war = s.level.id === 'spiceWar'
-  const goals = s.operation?.goals
+  const goals = s.objectives?.goals
   const targetDown = goals ? goals[0].done : siege && !s.find(war ? 'refinery' : 'relay',true)
   const depotDown = goals ? goals[1].done : siege && !s.find('depot')
-  get('reserve').hidden = !war
+  get('reserve').hidden = !war && !s.korran
+  setHint('reserve',s.korran ? 'Salvage earned · 50 per vehicle with powered Mill' : 'Korran Spice')
+  if (s.korran) text('funding',`${s.salvage}/600`)
   if (s.level.id === 'spiceWar') {
     text('funding',depotDown ? 'Production stopped' :
       `${s.enemyReserve}/${s.level.raid.cost}${s.enemyIncome ? '' : ' · Income cut'}`)
@@ -199,7 +218,7 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   get('stored').classList.toggle('shortage',full)
   get('radar').hidden = !s.radarOnline
   get('radarStatus').hidden = s.radarOnline
-  text('radarStatus',!siege ? 'Radar unavailable' : s.find('mast')?.operational ? 'Radar offline · Needs power' : 'Radar offline · Build Signal Mast')
+  text('radarStatus',!available(s.level,'mast') ? 'Radar unavailable' : s.find('mast')?.operational ? 'Radar offline · Needs power' : 'Radar offline · Build Signal Mast')
   const percent = Math.ceil(100*s.hq.hp/s.hq.max)
   const east = s.find('eastHQ')
   text('hqHealth',s.level.id==='commonMeasure' ? `W ${Math.max(0,percent)}% · E ${east?Math.ceil(100*east.hp/east.max):0}%` : `${Math.max(0,Math.min(100,percent))}%`)
@@ -213,14 +232,17 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   const sheltered = units.filter(u => u.covered).length
   const cover = sheltered ? `${sheltered} in cover · −${coverReduction*100}% direct fire` : ''
   const armor = units.length===1 ? `${first.armor.toUpperCase()}${cover ? ` · ${cover}` : ''}` : cover
-  let matchup = units.length===1 && first.weapon ? roles[first.weapon] : ''
+  let matchup = units.length===1 && (isRecruit(first.kind) || first.kind==='turret') ? roles[first.kind] : ''
+  if (first.weapon==='burst') matchup = 'Twin burst, then reload. Flank rockets from close range.'
+  if (s.korran && first.kind==='truck') matchup = 'Unarmed transport. Guard with an Escort Rig.'
   if (hovered?.hostile && first.weapon && mode==='context') {
     const distance = hovered.gap(first.cx,first.cy)
     const damage = directDamage(first.weapon,hovered,distance)
     matchup = `${names[hovered.kind]} · ${damage} per direct hit${hovered.covered ? ' (cover)' : ''}`
   }
   const symbol = s.operation?.finale?.symbol(first)
-  const name = symbol==='X' ? 'Decoy' : symbol==='C' && first.mobile ? 'Mobile Command' :
+  const name = s.korran?.symbol(first) ? `${s.korran.symbol(first)} · ${names[first.kind]}` :
+    symbol==='X' ? 'Decoy' : symbol==='C' && first.mobile ? 'Mobile Command' :
     first.kind==='relay' && s.level.id==='nineKeys' ? 'Toll Transmitter' : names[first.kind]
   text('selection',`${first.captured ? 'Secured ' : first.hostile ? 'Enemy ' : ''}${units.length > 1 ? `${units.length} units` : name} / ${hp} HP`)
   const context = productionContext(selected)
@@ -228,12 +250,27 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   const isRefinery = context === 'refinery'
   const construction = first.job?.construction ? first.job : undefined
   const replacement = isRefinery && first.job?.kind === 'crawler' ? first.job : undefined
-  get('cargo').hidden = !construction && !isRefinery && first.kind !== 'crawler'
-  text('cargo',construction ? `Building: ${construction.remaining}s left` :
+  const activity = first.transition ? `${first.transition.toPacked ? 'Packing' : 'Deploying'} · ${Math.ceil(first.transition.ticks/20)}s` :
+    first.order?.type==='repair' ? `Repair · ${Math.ceil((80-first.repairTicks)/20)}s · +${Math.floor(first.max/4)} HP max` :
+    first.packed ? 'Packed · Production and weapons offline' :
+    first.kind==='sled' && first.brace>0 ? first.brace>=1 ? 'Braced' : 'Bracing...' : ''
+  get('cargo').hidden = !activity && !construction && !isRefinery && first.kind !== 'crawler'
+  text('cargo',activity || (construction ? `Building: ${construction.remaining}s left` :
     full && !first.hostile && (isRefinery || first.kind==='crawler') ? `Cargo ${crawler?.cargo ?? 0}/${capacity} · Storage full` :
     first.kind === 'crawler' ? `Cargo ${first.cargo}/${capacity}` : crawler ? `Cargo ${crawler.cargo}/${capacity}` : replacement ?
-      (replacement.ticks ? `Crawler in ${replacement.remaining}s` : 'Crawler waiting') : 'No crawler')
-  get('commands').hidden = !context
+      (replacement.ticks ? `Crawler in ${replacement.remaining}s` : 'Crawler waiting') : 'No crawler'))
+  const own = !!s.korran && units.length===1 && !first.hostile
+  const convert = own && first.convertible && !construction
+  const repair = own && first.mobile && !first.infantry && !first.transition && first.hp<first.max
+  get('commands').hidden = !context && !convert && !repair
+  get('transform').hidden = !convert
+  get('repair').hidden = !repair
+  get('rotate').hidden = mode!=='deploy' || first.kind!=='wagon'
+  const action = first.transition || first.order?.type==='deploy' ? 'Cancel' : first.packed ? 'Deploy' : 'Pack'
+  text('transform',action)
+  setHint('transform',`${action} [B] · 4s on rock · ${first.kind==='wagon' ? '15 power' : '25 power · preserves queue'}`)
+  get('transform').classList.toggle('active',mode==='deploy')
+  get('repair').classList.toggle('active',mode==='repair')
   get('patrol').hidden = context!=='lodge'
   if (context==='lodge' && s.operation?.finale) {
     const error = s.operation.finale.patrolError
@@ -257,6 +294,9 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     const output = kind==='wind' ? `Supply ${generation} power` : kind==='vault' ? `Store ${vaultStorage} extra Spice` :
       kind==='barrier' ? 'Block enemy movement on rock' : kind==='mast' ? 'Activate radar and camera navigation' :
       kind==='refinery' ? 'Deploy a crawler' : kind==='turret' ? 'Automatic defense' :
+      kind==='reclaimer' ? 'Earn 50 credits per enemy vehicle wreck, up to 600' :
+      kind==='gantry' ? 'Power siege tooling for Breach Sleds at the Forge' :
+      kind==='forge' ? 'Build vehicles here or pack and redeploy on forward rock' :
       kind==='bay' ? 'Repair parked vehicles within two tiles · Unlock Shield Carriers' :
       kind==='hangar' ? 'Recon kites identify posts and trace routes on radar' :
       kind==='lodge' ? 'Request clan patrols at the radio' :
@@ -273,10 +313,12 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     const work = progress('retrofit',first.job?.kind==='retrofit' ? first.job : undefined)
     command('retrofit',work || `${cost.retrofit} cr`, `Unlock Lancers · ${error || `${cost.retrofit} credits`}`,!!error)
   }
-  const queue = factory?.production ?? []
+  const queue = factory?.production ?? (convert ? first.production : [])
   const hint = `${queue.length}/${productionLimit}`
   get('queue').hidden = !queue.length
-  text('queue',`${hint} ${queue.map(k => names[k].split(' ')[0]).join(' ')}`)
+  const pause = first.packed || first.transition ? 'Deploy to resume' : !first.powered ? 'No power' :
+    queue[0]==='sled' ? s.recruitLock('sled') : ''
+  text('queue',`${hint} ${queueLabel(queue)}${pause ? ` · ${pause}` : ''}`)
   const blocked = factory && !factory.operational ? `${names[factory.kind]} under construction` : ''
   for (const kind of recruits) {
     const visible = producer[kind]===context && available(s.level,kind)
@@ -286,7 +328,7 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     const count = queue.filter(k => k === kind).length
     const credits = s.recruitPrice(kind)
     const waiting = queue[0] === kind && !training && !factory?.job ? `Need ${credits-s.budget(first.p)} cr` : ''
-    const lock = s.recruitLock(kind)
+    const lock = kind==='wagon' && s.wagonLimit() ? 'Limit: 2' : s.recruitLock(kind)
     const cancel = factory?.waiting.includes(kind) ? ` · Right-click to remove newest waiting ${kind}` : ''
     get(`${kind}Count`).hidden = !count
     text(`${kind}Count`,String(count))
@@ -306,17 +348,19 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   get('overrun').classList.toggle('active',mode==='overrun')
   for (let n=1;n<=9;n++) get(`group${n}`).classList.toggle('active',groups.has(n))
   const placement = building ? `Place ${names[building]} on rock · ${building==='wind' ? `+${generation} power` : `${demand[building]} power`}${demand[building] && s.load+demand[building]>s.supply ? ' · Grid overload' : ''}` :
+    mode === 'deploy' ? `Click rock to deploy · ${first.kind==='wagon' ? '15 power · R rotates arc' : '25 power · 2x2'} · Esc cancels` :
+    mode === 'repair' ? 'Select a wreck (+) · Stay still for 4s · Damage interrupts' :
     mode === 'rally' ? 'Click a rally point or press Esc to cancel.' :
     mode === 'overrun' ? 'Overrun: choose enemy infantry on sand.' :
     mode === 'advance' ? 'Attack-move: choose ground' : mode === 'escort' ? 'Guard: choose an ally' : ''
   get('map').classList.toggle('aiming',mode !== 'context')
   const current = first.order ? `${first.order.type.toUpperCase()} · ${first.queue.length} queued` : ''
-  const close = selected.some(u => u.tooClose) ? 'Too close · Move rover back' : ''
+  const close = selected.some(u => u.tooClose) ? 'Too close · Pull back' : ''
   const controls = placement || close || current || (first.captured ? 'Secured' :
     first.kind==='link' ? 'Move a combat unit here to unite both grids.' :
     first.kind==='works' && !s.operation?.canCapture(first) ? 'Restore link and destroy bunker first.' :
     first.kind==='hangar' ? 'Powered kites track enemy routes on radar.' :
-    first.kind==='engineer' || s.operation?.canCapture(first) ? roles.engineer :
+    first.kind==='engineer' || s.objectives?.canCapture(first) ? roles.engineer :
     first.hostile ? first.powered ? 'Enemy target' : 'Gun disabled' :
     !first.powered ? 'Offline. Build a Wind Array at HQ.' :
     !s.find('wind') ? 'Build a Wind Array on western rock first.' :

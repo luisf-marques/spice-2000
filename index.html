@@ -32,6 +32,9 @@
     }
     opening.showModal()
   </script>
+  <dialog id="houseIntro" aria-label="House Veyra: The First Measure">
+    <button id="skipIntro">Skip intro</button>
+  </dialog>
   <header id="missionBar" aria-label="Mission status" hidden>
     <strong id="demoBadge" hidden>DEMO</strong>
     <div title="Credits">
@@ -114,6 +117,23 @@
       </div>
       <div id="commandList">
       <section id="commands" aria-label="Production">
+        <button id="transform" aria-keyshortcuts="B" hidden>Pack</button>
+        <button id="rotate" aria-keyshortcuts="R" data-tip="Rotate firing arc 45 degrees [R]" hidden>Rotate</button>
+        <button id="repair" aria-keyshortcuts="Y" data-tip="Choose a wreck to repair this vehicle [Y]" hidden>Repair</button>
+        <button id="forge" aria-keyshortcuts="L" aria-label="Rolling Forge" hidden>
+          <span class="detail">Rolling Forge<strong id="forgeStatus"></strong></span><kbd class="detail">L</kbd>
+        </button>
+        <button id="gantry" aria-keyshortcuts="J" aria-label="Rivet Gantry" hidden>
+          <span class="detail">Rivet Gantry<strong id="gantryStatus"></strong></span><kbd class="detail">J</kbd>
+        </button>
+        <button id="wagon" aria-keyshortcuts="U" aria-label="Spur Wagon" hidden>
+          <span id="wagonCount" hidden></span>
+          <span class="detail">Spur Wagon<strong id="wagonStatus"></strong></span><kbd class="detail">U</kbd>
+        </button>
+        <button id="sled" aria-keyshortcuts="Y" aria-label="Breach Sled" hidden>
+          <span id="sledCount" hidden></span>
+          <span class="detail">Breach Sled<strong id="sledStatus"></strong></span><kbd class="detail">Y</kbd>
+        </button>
         <button id="wind" aria-keyshortcuts="N" aria-label="Wind Array">
           <span class="detail">Wind Array<strong id="windStatus"></strong></span><kbd class="detail">N</kbd>
         </button>
@@ -155,6 +175,20 @@
         </button>
         <button id="patrol" aria-keyshortcuts="G" aria-label="Call clan patrol" hidden>
           <span class="detail">Call patrol<strong id="patrolStatus"></strong></span><kbd class="detail">G</kbd>
+        </button>
+        <button id="reclaimer" aria-keyshortcuts="I" aria-label="Reclamation Mill" hidden>
+          <span class="detail">Reclamation Mill<strong id="reclaimerStatus"></strong></span><kbd class="detail">I</kbd>
+        </button>
+        <button id="motorPool" aria-keyshortcuts="T" aria-label="Convoy Pool" hidden>
+          <span class="detail">Convoy Pool<strong id="motorPoolStatus"></strong></span><kbd class="detail">T</kbd>
+        </button>
+        <button id="raider" aria-keyshortcuts="G" aria-label="Raider" hidden>
+          <span id="raiderCount" hidden></span>
+          <span class="detail">Raider<strong id="raiderStatus"></strong></span><kbd class="detail">G</kbd>
+        </button>
+        <button id="escortRig" aria-keyshortcuts="C" aria-label="Escort Rig" hidden>
+          <span id="escortRigCount" hidden></span>
+          <span class="detail">Escort Rig<strong id="escortRigStatus"></strong></span><kbd class="detail">C</kbd>
         </button>
         <button id="engineer" aria-keyshortcuts="E" aria-label="Field Engineer" hidden>
           <span id="engineerCount" hidden></span>
@@ -238,10 +272,10 @@
             House Veyra
             <small>Select house</small>
           </button>
-          <button id="korran" disabled>
+          <button id="korran">
             <img alt="" width="160" height="140">
             House Korran
-            <small>Coming soon</small>
+            <small>Mobile forges &amp; salvage</small>
           </button>
         </div>
       </div>
@@ -265,8 +299,10 @@
           <button id="commonMeasure" disabled>Mission 09</button>
         </nav>
         <small id="storage"></small>
+        <small id="introError" role="alert" hidden>Intro unavailable. You can still play the campaign.</small>
         <h1 id="title">Mission 01</h1>
         <button id="start">Play</button>
+        <button id="replayIntro" hidden>Replay intro</button>
         <button id="backToHouses">&larr; Back to Houses</button>
       </div>
       <small>WASD / arrows to pan &middot; Hold Space to hide HUD &middot; P to pause</small>

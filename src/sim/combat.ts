@@ -22,9 +22,19 @@ export function impact(shot: Shot, units: Entity[]) {
     .sort((a,b) => distance(a)-distance(b))[0]
   let hit = false
   for (const t of enemies) {
-    const amount = t===direct ? directDamage(weapon,t,t.gap(shot.sx,shot.sy)) :
+    let amount = t===direct ? directDamage(weapon,t,t.gap(shot.sx,shot.sy)) :
       weapon==='rover' ? blastDamage(t,distance(t)) : 0
     if (!amount) continue
+    if (t===direct && t.kind==='truck' && !t.hostile) {
+      const guard = units.find(u=>u.kind==='escortRig' && !u.hostile && u.hp>0 &&
+        u.order?.type==='escort' && u.order.target===t && t.gap(u.cx,u.cy)<=2)
+      if (guard) {
+        const diverted = Math.min(guard.hp,25,Math.floor(amount*.4))
+        guard.hp -= diverted
+        guard.hit = .14
+        amount -= diverted
+      }
+    }
     t.hp -= amount
     t.hit = .14
     hit = true
@@ -38,6 +48,7 @@ export function chooseTarget(u: Entity, weapon: Weapon, nearby: Entity[], focus?
   for (const t of nearby) {
     const distance = t.gap(u.cx,u.cy)
     if (weapon==='rover' && distance<vehicles.rover.minRange) continue
+    if (weapon==='bolt' && distance<vehicles.bolt.minRange) continue
     const threat = t.weapon && t.operational && t.powered
     const effective = directDamage(weapon,t,distance)
     let score = effective/vehicles[weapon].cooldown + (threat ? 14 : 0)

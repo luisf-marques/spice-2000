@@ -14,7 +14,7 @@ const switches = {
 const releases = {training: .21, ready: .43, replacement: .55, empty: .32}
 const impacts = {deploy: 62, restart: 74, quota: 91, won: 82, lost: 43}
 export type Cue = MissionEvent | keyof typeof switches | keyof typeof releases |
-  keyof typeof impacts | 'delivery' | 'rumble'
+  keyof typeof impacts | 'delivery' | 'rumble' | 'foldGun' | 'unfoldGun'
 export type Loop = 'guard' | 'raider' | 'rover' | 'crawler' | 'drill' | 'unload' | 'wind' | 'construction' | 'assembly'
 type Sound = Cue | Loop
 const engines = { guard: 83, raider: 62, rover: 36, crawler: 45 }
@@ -31,6 +31,10 @@ const reports = {
   rifle:  { hz:176, length:.36, crack:1.12, body:.42, action:.043 },
   guard:  { hz:125, length:.43, crack:.98, body:.61, action:.061 },
   raider: { hz:110, length:.46, crack:.87, body:.67, action:.073 },
+  burst:  { hz:156, length:.22, crack:1.08, body:.54, action:.032 },
+  shield: { hz:98,  length:.38, crack:.46, body:.96, action:.065 },
+  arc:    { hz:69,  length:.69, crack:1.15, body:.86, action:.117 },
+  bolt:   { hz:47,  length:.95, crack:.91, body:1.15, action:.17 },
   lancer: { hz:91,  length:.53, crack:1.02, body:.78, action:.086 },
   carrier: { hz:72, length:.6, crack:.87, body:1, action:.1 },
   turret: { hz:78,  length:.63, crack:.87, body:.92, action:.092 },
@@ -46,7 +50,7 @@ export function combatReport(cue: Sound, weapon?: Weapon): Report | undefined {
     case 'impact': case 'miss': return cue
     case 'rifleFire': return 'rifle'
     case 'rocketFire': return 'rocket'
-    case 'siege': return 'rover'
+    case 'siege': return weapon ?? 'rover'
     case 'fire': return weapon ?? 'guard'
     case 'enemyFire': return weapon ?? 'raider'
   }
@@ -72,6 +76,7 @@ export function renderReport(ctx: BaseAudioContext, name: Report) {
     const snap = crack*(air-grit)*Math.exp(-t*145)
     const slam = body*(.55*sin(resonance*t)*Math.exp(-t*82)+pressure*4)*Math.exp(-t*12/length)
     let tail = (grit-pressure)*.65*Math.exp(-t*7/length)
+    if (name==='bolt') tail += .32*sin(145*t+54*(1-Math.exp(-13*t)))*Math.exp(-t*11)
     if (name==='rocket') {
       tail += (grit*1.2+air*.14)*(1-Math.exp(-t*58))*Math.exp(-t*5)
     } else if (name==='miss') {
@@ -102,6 +107,29 @@ export function synth(ctx: AudioContext, name: Sound) {
     return buffer
   }
   let low = 0
+  if (name === 'pack' || name === 'unfold' || name === 'foldGun' || name === 'unfoldGun') {
+    const gun = name === 'foldGun' || name === 'unfoldGun'
+    const opening = name === 'unfold' || name === 'unfoldGun'
+    const travel = gun ? .32 : .54
+    const hz = gun ? 193 : 83
+    return render(travel+.3,t => {
+      low += .24*(noise()-low)
+      const stroke = Math.min(t/travel,1)
+      const motor = hz*t*(opening ? 1+.4*stroke : 1.8-.4*stroke)
+      const hiss = (.54*low+.14*sin(motor))*Math.sin(Math.PI*stroke)
+      const lock = (a:number) => a<0 ? 0 :
+        (.45*sin(hz*a)+.22*sin(hz*2.73*a)+low)*Math.exp(-a*24)
+      return hiss+lock(t-travel)+(gun ? .7*lock(t-travel+.13) : 0)
+    })
+  }
+  if (name === 'repair') {
+    return render(.55,t => {
+      low += .3*(noise()-low)
+      const tooth = t%.065
+      const ratchet = (.6*low+.24*sin(820*tooth))*Math.exp(-tooth*60)
+      return t<.325 ? ratchet : (.26*sin(512*t)+.13*sin(768*t)+low)*Math.exp(-(t-.325)*19)
+    })
+  }
   if (name === 'rumble' || name === 'sandworm') {
     return render(3,t => {
       low += .045*(noise()-low)
