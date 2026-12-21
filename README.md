@@ -1,13 +1,22 @@
 # Spice 2000
 
 <h2 align="center"><a href="https://luisf-marques.github.io/spice-2000/">▶ Play in your browser</a> · <a href="https://luisf-marques.github.io/spice-2000/?fullscreen=1">⛶ Play in fullscreen</a></h2>
-<p align="center">No installation needed. Try all nine missions in Demo mode.</p>
+<p align="center"><strong>Beta 1 · House Veyra · Nine missions</strong><br>Play the campaign in order or pick any mission in Demo mode.</p>
 
-[Campaign](#the-water-road) · [Controls](#controls) · [Run locally](#run-locally)
+Spice 2000 is a single-player, real-time strategy game about keeping a desert city alive. A storm has crippled Ilyen’s water supply. Every load of Spice pays for repairs, but the richest fields lie beyond the safety of your base. How many troops can you spare to protect a crawler?
 
-Spice 2000 is a single-player, real-time strategy game set on a desert trade route. A storm has crippled Ilyen’s water supply. As commander of House Veyra, you need Spice to pay for repairs and an army to keep the road open.
+![Veyra’s crawler crosses the sand as a red raiding party approaches the defenders on Harvest Flats](docs/screenshots/veyra-first-light.jpg)
 
-![House Veyra’s base on the western rock shelf, with troops pursuing a retreating column through Split Escarpment](docs/screenshots/split-escarpment.jpg)
+[First mission](#your-first-mission) · [Campaign](#the-water-road) · [Korran preview](#the-iron-ledger) · [Controls](#controls) · [Run locally](#run-locally)
+
+## Houses of the Water Road
+
+| House | Campaign | How you hold the road |
+| --- | --- | --- |
+| **Veyra** · Playable in Beta 1 | [The Water Road](#the-water-road) | Build permanent factories on rock. Rally reinforcements to the front while protecting the harvest that pays for them. |
+| **Korran** · Unreleased preview | [The Iron Ledger](#the-iron-ledger) | Pack up the factory and follow the convoy. Decide when to stop producing vehicles so the next wave can roll out closer to the fight. |
+
+Two other factions shape the conflict. **Meridian** offers fuel in exchange for future tolls. The **Reed Clans** keep the wells running and hold the original gauges that show how much water is available. Neither is a playable house.
 
 ## Your first mission
 
@@ -26,7 +35,14 @@ With **Play in fullscreen**, click the title screen or press `Enter` to activate
 
 ## The Water Road
 
-The campaign spans **nine missions in three acts**. Each has its own adaptive score. Listen for a second voice after your first delivery, or for the marching beat to stop when an enemy depot falls.
+**House Veyra · Playable now.** You start by guarding a single crawler. By the final mission, you’re running two bases that can’t share a power grid or a bank account. Each mission has its own adaptive score. Listen for a second voice after your first delivery, or for the marching beat to stop when an enemy depot falls.
+
+![Veyra’s column rounds a ridge above the retreat route in The Long Withdrawal](docs/screenshots/veyra-withdrawal.jpg)
+
+*The Long Withdrawal · A ridge splits the pursuit. Pick the wrong target and the real command posts slip away.*
+
+<details>
+<summary>All nine missions and field orders (minor spoilers)</summary>
 
 | Mission | Region | Field orders |
 | --- | --- | --- |
@@ -43,11 +59,40 @@ The campaign spans **nine missions in three acts**. Each has its own adaptive sc
 | 08 · Nine Keys | Nine Gates | Divide your forces to hold multiple valve houses at once. |
 | 09 · A Common Measure | Headwaters | Coordinate two isolated commands with separate power and credits. |
 
-**Campaign** saves completed missions in this browser, not battles in progress. A victory secures a region and unlocks the next mission. Replay any unlocked mission without risking territory. If browser storage is unavailable, progress lasts only in the current tab.
+</details>
+
+![House Veyra’s base on the western rock shelf, with troops pursuing a retreating column through Split Escarpment](docs/screenshots/split-escarpment.jpg)
+
+### Campaign saves and Demo mode
+
+**Campaign** saves completed missions in this browser, not battles in progress. A victory secures a region and unlocks the next mission. Replay any unlocked mission without risking progress. If browser storage is unavailable, progress lasts only in the current tab.
 
 **Demo mode** lets you jump to any mission. The territory map previews that point in the campaign without changing your save.
 
 ![The territory map after First Light, with Ilyen and Harvest Flats held and Water Road available next](docs/screenshots/territory-map.jpg)
+
+## The Iron Ledger
+
+> **House Korran · Unreleased preview.** Both screenshots below come from a local development build. Neither the live game nor a clone of `main` includes Korran’s campaign.
+
+The pumps at Cinder Reach need fuel. In return for Meridian’s supply, Korran agrees to collect tolls on the very road Veyra needs to reopen. Across nine missions, the rear guard uncovers two claims on the same water. The crews who once held the checkpoints must now get witnesses through them.
+
+![Unreleased Korran preview: a Rolling Forge deployed on the causeway between the home base and the fighting](docs/screenshots/korran-forge-preview.jpg)
+
+**Last Train East · Unreleased preview.** The HQ and Refinery stay home. The Rolling Forge moves onto the causeway, pausing its queue until it deploys again. Now Raiders can join the convoy without crossing half the map.
+
+![Unreleased Korran preview: the selected Spur Wagon’s firing arc covers the bend at Black Switchback](docs/screenshots/korran-rear-guard-preview.jpg)
+
+**Rear Guard · Unreleased preview.** A Spur Wagon covers a 120° arc, so facing matters. Aim it down the approach, screen its flanks and send Escort Rigs with the transports to absorb part of each direct hit.
+
+<details>
+<summary>Korran field controls and salvage (unreleased preview)</summary>
+
+- **Relocate:** Select a Forge or Spur Wagon. Press `B` to pack, then `B` and click open rock to deploy. `R` rotates the wagon’s firing arc before placement. `B` cancels a transition.
+- **Repair:** With a damaged vehicle selected, right-click a `+` wreck or press `Y` and click it. Stay out of fire for four seconds to restore up to 25% of maximum health.
+- **Recover credits:** A powered Reclamation Mill pays 50 credits per enemy vehicle destroyed, up to 600 per mission. Field repairs work without the Mill.
+
+</details>
 
 ## Controls
 
