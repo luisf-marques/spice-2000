@@ -27,10 +27,26 @@ const splash = document.querySelector<HTMLDialogElement>('#splash')!
 function revealHouses() {
   const focusHouse = () => button('veyra').focus({preventScroll:true})
   if (!splash.open) return focusHouse()
-  const timer = window.setTimeout(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) splash.close()
-    else splash.animate([{opacity:1},{opacity:0}],{duration:600,fill:'forwards'}).onfinish = () => splash.close()
-  },2200)
+  let timer: number | undefined
+  if (splash.hasAttribute('data-fullscreen') && document.fullscreenEnabled) {
+    const launch = splash.querySelector('button')!
+    launch.disabled = false
+    launch.setAttribute('aria-label','Play Spice 2000 in fullscreen')
+    splash.querySelector('small')!.textContent = 'Click or press Enter to play in fullscreen'
+    launch.focus()
+    launch.onclick = () => {
+      if (!document.fullscreenElement) fullscreen.click()
+    }
+  } else {
+    if (splash.hasAttribute('data-fullscreen')) {
+      splash.querySelector('button')!.disabled = false
+      splash.querySelector('small')!.textContent = 'Fullscreen unavailable · Continue in browser'
+    }
+    timer = window.setTimeout(() => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) splash.close()
+      else splash.animate([{opacity:1},{opacity:0}],{duration:600,fill:'forwards'}).onfinish = () => splash.close()
+    },2200)
+  }
   splash.addEventListener('close',() => {
     window.clearTimeout(timer)
     splash.remove()
@@ -68,6 +84,7 @@ if (document.fullscreenEnabled) {
     if (event.key!=='Enter' || !event.altKey || event.repeat || dedication.open) return
     event.preventDefault()
     fullscreen.click()
+    if (splash.open && splash.hasAttribute('data-fullscreen')) splash.close()
   })
 }
 const aqua = 0x78ffda, gold = 0xffda61, red = 0xff462b

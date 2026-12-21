@@ -19,12 +19,18 @@
   <script>
     // Allow skipping even while the game bundle is loading.
     const opening = document.getElementById('splash')
-    opening.showModal()
-    opening.onkeydown = event => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.key === 'Shift') return
-      event.preventDefault()
-      opening.close()
+    if (new URLSearchParams(location.search).get('fullscreen') === '1') {
+      opening.dataset.fullscreen = ''
+      opening.querySelector('button').disabled = true
+      opening.querySelector('small').textContent = 'Loading Spice 2000…'
+    } else {
+      opening.onkeydown = event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.key === 'Shift') return
+        event.preventDefault()
+        opening.close()
+      }
     }
+    opening.showModal()
   </script>
   <header id="missionBar" aria-label="Mission status" hidden>
     <strong id="demoBadge" hidden>DEMO</strong>

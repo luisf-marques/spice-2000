@@ -1,6 +1,9 @@
 # Spice 2000
 
-**[Play in your browser](https://luisf-marques.github.io/spice-2000/)** · [Campaign](#the-water-road) · [Controls](#controls) · [Run locally](#run-locally)
+<h2 align="center"><a href="https://luisf-marques.github.io/spice-2000/">▶ Play in your browser</a> · <a href="https://luisf-marques.github.io/spice-2000/?fullscreen=1">⛶ Play in fullscreen</a></h2>
+<p align="center">No installation needed. Try all nine missions in Demo mode.</p>
+
+[Campaign](#the-water-road) · [Controls](#controls) · [Run locally](#run-locally)
 
 Spice 2000 is a single-player, real-time strategy game set on a desert trade route. A storm has crippled Ilyen’s water supply. As commander of House Veyra, you need Spice to pay for repairs and an army to keep the road open.
 
@@ -9,6 +12,8 @@ Spice 2000 is a single-player, real-time strategy game set on a desert trade rou
 ## Your first mission
 
 Use a desktop browser with **WebGL 2**, a mouse and a keyboard. Choose **House Veyra → Mission 01 → Play**. Expand **Briefing** for field advice and the optional objective, then select **Start mission**.
+
+With **Play in fullscreen**, click the title screen or press `Enter` to activate fullscreen. Use `Alt` + `Enter` to toggle it later.
 
 1. **Build on rock.** Place a Wind Array, then a Refinery. Its crawler starts harvesting automatically. Leave room for it to unload.
 2. **Protect the harvest.** The nearest field won’t cover the quota. Send your Scout Cars to cover the crawler and train Rifle Squads at the Barracks. Stationary infantry take less direct damage on rock.
