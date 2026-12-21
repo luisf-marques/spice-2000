@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spice 2000</title>
+  <link rel="icon" type="image/png">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <dialog id="splash" aria-label="Spice 2000">
+    <form method="dialog">
+      <button aria-label="Skip Spice 2000 introduction">
+        <img class="brand" alt="Spice 2000" width="1000" height="290">
+        <small>Click or press a key to skip</small>
+      </button>
+    </form>
+  </dialog>
+  <script>
+    // Allow skipping even while the game bundle is loading.
+    const opening = document.getElementById('splash')
+    opening.showModal()
+    opening.onkeydown = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.key === 'Shift') return
+      event.preventDefault()
+      opening.close()
+    }
+  </script>
+  <header id="missionBar" aria-label="Mission status" hidden>
+    <strong id="demoBadge" hidden>DEMO</strong>
+    <div title="Credits">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="credit-chip">
+        <defs>
+          <linearGradient id="hudSteel" x1="0" y1="0" x2=".25" y2="1">
+            <stop stop-color="#f5fbef"/><stop offset=".4" stop-color="#96b2bb"/>
+            <stop offset=".46" stop-color="#516970"/><stop offset="1" stop-color="#25373d"/>
+          </linearGradient>
+        </defs>
+        <path d="M2 7 7 2h10l5 5v10l-5 5H7l-5-5Z"/>
+        <path fill="#49331d" stroke="currentColor" stroke-width="2" d="M4 8 8 4h8l4 4v8l-4 4H8l-4-4Z"/>
+        <path class="lit" d="M17 8h-6l-3 4 3 4h6v-2h-5l-1.5-2 1.5-2h5ZM12 6h2v12h-2Z"/>
+      </svg>
+      <strong id="credits"></strong>
+    </div>
+    <div title="Power demand / supply. Build Wind Arrays to restore offline systems.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="lit" d="M14 1 3 14h8l-1 9 11-14h-8Z"/></svg>
+      <strong id="power"></strong>
+    </div>
+    <div title="Harvested credits / storage. Spend Spice or build a Vault to unload more.">
+      <img alt="" data-icon="vault">
+      <strong id="stored"></strong>
+    </div>
+    <div id="reserve" title="Korran Spice" hidden><img alt="" data-icon="korran"><strong id="funding"></strong></div>
+    <div id="resource">
+      <img alt="" class="first" data-icon="spice">
+      <img alt="" class="second" data-icon="relay">
+      <strong id="quota"></strong>
+      <progress id="delivered" aria-label="Spice delivered"></progress>
+    </div>
+    <div id="raid">
+      <img alt="" class="first" data-icon="korran">
+      <img alt="" class="second" data-icon="depot">
+      <strong id="wave"></strong>
+    </div>
+    <div title="HQ health">
+      <img alt="" data-icon="hq">
+      <strong id="hqHealth"></strong>
+    </div>
+    <div title="Mission time">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="11"/>
+        <circle cx="12" cy="12" r="8" fill="#102328"/>
+        <path stroke="#b8ced1" d="M5 12h2m10 0h2m-7 5v2"/>
+        <path stroke="currentColor" stroke-width="2" fill="none" d="M12 5v7l4 3"/>
+        <circle class="lit" cx="12" cy="12" r="1.6"/>
+      </svg>
+      <strong id="elapsed"></strong>
+    </div>
+  </header>
+  <main id="map" tabindex="-1" aria-label="Battlefield">
+    <div id="outcome" role="status" hidden></div>
+    <div id="banner" role="status"></div>
+    <div id="wormAlert" role="status"></div>
+  </main>
+  <aside id="console" aria-label="Command panel">
+    <div id="panel">
+      <div class="panel-head">
+        <button id="collapse" aria-expanded="true" aria-controls="panel" aria-keyshortcuts="H" aria-label="Collapse panel" data-tip="Collapse panel [H]">
+          <svg viewBox="0 0 24 24"><path d="m6 5 7 7-7 7m7-14 7 7-7 7"/></svg>
+        </button>
+        <b class="detail" title="Veyra"></b>
+        <button id="objectives" aria-label="Mission objectives" aria-keyshortcuts="O" data-tip="Mission objectives [O]">
+          <svg viewBox="0 0 24 24"><path d="M4 21V3h15l-3 5 3 5H4M9 7l2 2 4-4"/></svg>
+        </button>
+        <button id="pause" aria-label="Pause" aria-keyshortcuts="P" data-tip="Pause [P]">
+          <svg viewBox="0 0 24 24"><path stroke-width="5" d="M8 5v14M16 5v14"/></svg>
+        </button>
+      </div>
+      <div class="instrument detail">
+        <canvas id="radar" width="224" height="100" title="Click to center camera"></canvas>
+        <div id="radarStatus"></div>
+      </div>
+      <div class="instrument detail" id="unitInfo" tabindex="0">
+        <em id="selection"></em>
+        <progress id="health" aria-label="Health"></progress>
+        <div id="cargo"></div>
+        <div id="storageLoss"></div>
+      </div>
+      <section id="commands" aria-label="Production">
+        <button id="wind" aria-keyshortcuts="N" aria-label="Wind Array">
+          <span class="detail">Wind Array<strong id="windStatus"></strong></span><kbd class="detail">N</kbd>
+        </button>
+        <button id="refinery" aria-keyshortcuts="R" aria-label="Refinery">
+          <span class="detail">Refinery<strong id="refineryStatus"></strong></span><kbd class="detail">R</kbd>
+        </button>
+        <button id="barracks" aria-keyshortcuts="B" aria-label="Barracks">
+          <span class="detail">Barracks<strong id="barracksStatus"></strong></span><kbd class="detail">B</kbd>
+        </button>
+        <button id="vault" aria-keyshortcuts="Z" aria-label="Spice Vault">
+          <span class="detail">Spice Vault<strong id="vaultStatus"></strong></span><kbd class="detail">Z</kbd>
+        </button>
+        <button id="mast" aria-keyshortcuts="M" aria-label="Signal Mast" hidden>
+          <span class="detail">Signal Mast<strong id="mastStatus"></strong></span><kbd class="detail">M</kbd>
+        </button>
+        <button id="light" aria-keyshortcuts="L" aria-label="Light Factory" hidden>
+          <span class="detail">Light Factory<strong id="lightStatus"></strong></span><kbd class="detail">L</kbd>
+        </button>
+        <button id="heavy" aria-keyshortcuts="J" aria-label="Heavy Factory" hidden>
+          <span class="detail">Heavy Factory<strong id="heavyStatus"></strong></span><kbd class="detail">J</kbd>
+        </button>
+        <button id="turret" aria-keyshortcuts="U" aria-label="Gun Turret" hidden>
+          <span class="detail">Gun Turret<strong id="turretStatus"></strong></span><kbd class="detail">U</kbd>
+        </button>
+        <button id="barrier" aria-keyshortcuts="Q" aria-label="Barricade" hidden>
+          <span class="detail">Barricade<strong id="barrierStatus"></strong></span><kbd class="detail">Q</kbd>
+        </button>
+        <button id="bay" aria-keyshortcuts="F" aria-label="Repair Bay" hidden>
+          <span class="detail">Repair Bay<strong id="bayStatus"></strong></span><kbd class="detail">F</kbd>
+        </button>
+        <button id="yard" aria-keyshortcuts="T" aria-label="Freight Yard" hidden>
+          <span class="detail">Freight Yard<strong id="yardStatus"></strong></span><kbd class="detail">T</kbd>
+        </button>
+        <button id="hangar" aria-keyshortcuts="K" aria-label="Survey Hangar" hidden>
+          <span class="detail">Survey Hangar<strong id="hangarStatus"></strong></span><kbd class="detail">K</kbd>
+        </button>
+        <button id="lodge" aria-keyshortcuts="I" aria-label="Council Lodge" hidden>
+          <span class="detail">Council Lodge<strong id="lodgeStatus"></strong></span><kbd class="detail">I</kbd>
+        </button>
+        <button id="patrol" aria-keyshortcuts="G" aria-label="Call clan patrol" hidden>
+          <span class="detail">Call patrol<strong id="patrolStatus"></strong></span><kbd class="detail">G</kbd>
+        </button>
+        <button id="engineer" aria-keyshortcuts="E" aria-label="Field Engineer" hidden>
+          <span id="engineerCount" hidden></span>
+          <span class="detail">Field Engineer<strong id="engineerStatus"></strong></span><kbd class="detail">E</kbd>
+        </button>
+        <button id="carrier" aria-keyshortcuts="C" aria-label="Shield Carrier" hidden>
+          <span id="carrierCount" hidden></span>
+          <span class="detail">Shield Carrier<strong id="carrierStatus"></strong></span><kbd class="detail">C</kbd>
+        </button>
+        <button id="truck" aria-keyshortcuts="T" aria-label="Supply Truck" hidden>
+          <span id="truckCount" hidden></span>
+          <span class="detail">Supply Truck<strong id="truckStatus"></strong></span><kbd class="detail">T</kbd>
+        </button>
+        <button id="rifle" aria-keyshortcuts="I" aria-label="Rifle Squad" hidden>
+          <span id="rifleCount" hidden></span>
+          <span class="detail">Rifle Squad<strong id="rifleStatus"></strong></span><kbd class="detail">I</kbd>
+        </button>
+        <button id="rocket" aria-keyshortcuts="K" aria-label="Rocket Troops" hidden>
+          <span id="rocketCount" hidden></span>
+          <span class="detail">Rocket Troops<strong id="rocketStatus"></strong></span><kbd class="detail">K</kbd>
+        </button>
+        <button id="guard" aria-keyshortcuts="G" aria-label="Scout Car" hidden>
+          <span id="guardCount" hidden></span>
+          <span class="detail">Scout Car<strong id="guardStatus"></strong></span><kbd class="detail">G</kbd>
+        </button>
+        <button id="retrofit" aria-keyshortcuts="U" aria-label="Retrofit Light Factory" hidden>
+          <svg viewBox="0 0 32 32"><path d="m4 15 12-11 12 11M4 24l12-11 12 11M16 13v16"/></svg>
+          <span class="detail">Retrofit<strong id="retrofitStatus"></strong></span><kbd class="detail">U</kbd>
+        </button>
+        <button id="lancer" aria-keyshortcuts="V" aria-label="Lancer" hidden>
+          <span id="lancerCount" hidden></span>
+          <span class="detail">Lancer<strong id="lancerStatus"></strong></span><kbd class="detail">V</kbd>
+        </button>
+        <button id="rover" aria-keyshortcuts="Y" aria-label="Siege rover" hidden>
+          <span id="roverCount" hidden></span>
+          <span class="detail">Siege rover<strong id="roverStatus"></strong></span><kbd class="detail">Y</kbd>
+        </button>
+        <small class="detail" id="queue" hidden></small>
+        <button id="selectCrawler" hidden aria-label="Select crawler" data-tip="Select and center on the crawler">
+          <span class="detail">Select crawler</span>
+        </button>
+        <button id="rally" hidden aria-label="Set rally point" data-tip="Choose a rally point for new units" aria-pressed="false">
+          <svg viewBox="0 0 32 32"><path d="M8 28V4l19 6-19 6M3 28h11"/></svg>
+          <span class="detail">Set rally point</span>
+        </button>
+      </section>
+      <section id="tactics" aria-label="Unit orders" hidden>
+        <button id="advance" data-tip="Attack-move [F] · Choose a destination">F · Attack</button>
+        <button id="escort" data-tip="Guard or escort [E] · Choose an ally">E · Guard</button>
+        <button id="overrun" data-tip="Overrun [C] · Send one Siege Rover through enemy infantry on sand. Moving off the marked tile avoids the charge." hidden>C · Overrun</button>
+        <button id="return" data-tip="Return cargo to refinery [T]">T · Return</button>
+        <button id="stop" data-tip="Stop and clear orders [X]">X · Stop</button>
+        <button id="hold" data-tip="Hold position [V]">V · Hold</button>
+      </section>
+      <section id="groups" class="detail" aria-label="Control groups" hidden></section>
+    </div>
+    <div id="audioControls">
+      <button id="mute" aria-label="Mute sound">Mute</button>
+      <input id="volume" type="range" min="0" max="100" value="50" aria-label="Master volume">
+      <button id="fullscreen" aria-keyshortcuts="Alt+Enter" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+          <path d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6"/>
+        </svg>
+      </button>
+      <span id="audioStatus" role="status"></span>
+    </div>
+  </aside>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="fullscreenError" role="alert" hidden></div>
+  <article id="overlay">
+    <canvas id="vista" aria-hidden="true"></canvas>
+    <section id="intro">
+      <img class="brand" alt="Spice 2000" width="1000" height="290">
+      <div class="campaign" id="houses">
+        <h1>Choose your house</h1>
+        <div class="house-cards">
+          <button id="veyra">
+            <img alt="" width="160" height="140">
+            House Veyra
+            <small>Select house</small>
+          </button>
+          <button id="korran" disabled>
+            <img alt="" width="160" height="140">
+            House Korran
+            <small>Coming soon</small>
+          </button>
+        </div>
+      </div>
+      <div class="campaign" id="campaign" hidden>
+        <div class="campaign-head">
+          Campaign <span id="label"><img alt="" width="36" height="32">House Veyra</span>
+        </div>
+        <label class="demo-option">
+          <input type="checkbox" id="demoMode" autocomplete="off">
+          Demo mode <small>Play any mission without saving progress</small>
+        </label>
+        <nav aria-label="Mission selection">
+          <button id="firstLight">Mission 01</button>
+          <button id="brokenSignal" disabled>Mission 02</button>
+          <button id="spiceWar" disabled>Mission 03</button>
+          <button id="dryCrossing" disabled>Mission 04</button>
+          <button id="brassGauge" disabled>Mission 05</button>
+          <button id="emptyFreight" disabled>Mission 06</button>
+          <button id="longWithdrawal" disabled>Mission 07</button>
+          <button id="nineKeys" disabled>Mission 08</button>
+          <button id="commonMeasure" disabled>Mission 09</button>
+        </nav>
+        <small id="storage"></small>
+        <h1 id="title">Mission 01</h1>
+        <button id="start">Play</button>
+        <button id="backToHouses">&larr; Back to Houses</button>
+      </div>
+      <small>WASD / arrows to pan &middot; Hold Space to hide HUD &middot; P to pause</small>
+    </section>
+    <section id="missionStatus" hidden>
+      <div id="territories" role="group" aria-label="Campaign territories"></div>
+      <div class="debrief">
+      <em id="statusLabel">Mission 01</em>
+      <button id="secretStar" aria-label="Follow the star" aria-haspopup="dialog" hidden>&#10022;</button>
+      <h1 id="statusTitle"></h1>
+      <p id="statusReason"></p>
+      <ul id="checklist" hidden>
+        <li id="spiceGoal"></li>
+        <li id="raidGoal"></li>
+        <li id="hqGoal"></li>
+      </ul>
+      <details id="briefing" hidden>
+        <summary>Briefing</summary>
+        <p id="briefingText"></p>
+      </details>
+      <button id="continue" aria-describedby="statusTitle statusReason">Resume</button>
+      <button id="restart">Restart mission</button>
+      <button id="missions">Missions</button>
+      </div>
+    </section>
+  </article>
+  <dialog id="dedication" lang="pt" aria-labelledby="teresa" aria-describedby="promise">
+    <svg class="orbit" viewBox="0 0 600 180" aria-hidden="true">
+      <defs>
+        <radialGradient id="venus" cx=".78" cy=".36" r=".77">
+          <stop stop-color="#fff7cc"/><stop offset=".45" stop-color="#edbc79"/>
+          <stop offset=".72" stop-color="#a65a48"/><stop offset="1" stop-color="#291e39"/>
+        </radialGradient>
+        <radialGradient id="mars" cx=".2" cy=".3" r=".8">
+          <stop stop-color="#ffb585"/><stop offset=".58" stop-color="#d85c47"/>
+          <stop offset="1" stop-color="#411e38"/>
+        </radialGradient>
+      </defs>
+      <path d="M104 110Q300 -36 496 110M104 110Q300 195 496 110" fill="none" stroke="#f2bc8a" stroke-dasharray="2 7" opacity=".65"/>
+      <g class="planets">
+        <circle cx="104" cy="110" r="42" fill="url(#venus)"/>
+        <path d="M64 98Q97 105 139 87Q113 105 64 98M63 116Q98 126 145 105Q110 134 63 116" fill="#fff4c8" opacity=".4"/>
+        <circle cx="496" cy="110" r="31" fill="url(#mars)"/>
+        <path d="M466 106l14-8 11 6 10-3 12 11-18-2-7 7-6-8Z" fill="#672741" opacity=".36"/>
+      </g>
+      <path class="constellation" d="M300 122 265 88 270 69 287 66 300 79 313 66 330 69 335 88Z" fill="#ff81701a" stroke="#ffcca6" stroke-width="1.5"/>
+      <g fill="#fff1c0">
+        <circle cx="265" cy="88" r="3"/><circle cx="270" cy="69" r="2"/>
+        <circle cx="287" cy="66" r="3"/><circle cx="300" cy="79" r="2"/>
+        <circle cx="313" cy="66" r="3"/><circle cx="330" cy="69" r="2"/>
+        <circle cx="335" cy="88" r="3"/><path d="M300 110l2 10 10 2-10 2-2 10-2-10-10-2 10-2Z"/>
+      </g>
+    </svg>
+    <div class="inscription">
+      <h2 id="teresa">Para Teresa</h2>
+      <p id="promise">Quando nos vênus juro a marte</p>
+    </div>
+    <form method="dialog"><button>Voltar</button></form>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

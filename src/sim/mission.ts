@@ -1,0 +1,814 @@
+import { available, buildingNames, capacity, cost, demand, generation, isBuilding, isRecruit, limits, prerequisite, producer, productionLimit, refineryStorage, siteSize, vaultStorage, vehicles, type Attacker, type Building, type Level, type Recruit, type Weapon } from '../data/rules'
+import { Entity, hostileByDefault, SiteJob, step, type Action, type Location, type Order } from './entity'
+import { navigation } from './navigation'
+import { Tactics } from './tactics'
+import { Strategy } from './strategy'
+import { chooseTarget, impact } from './combat'
+import { Operation } from './operation'
+import { ActOne } from './actOne'
+
+export type MissionEvent = 'sandworm' | 'breach' | 'foundation' | 'built' | 'training' | 'ready' | 'replacement' | 'loaded' | 'miss' |
+  'empty' | 'delivery' | 'quota' | 'fire' | 'siege' | 'enemyFire' | 'impact' | 'wreck' |
+  'collapse' | 'move' | 'escort' | 'attack' | 'harvest' | 'reject' | 'infantryOrder' | 'rifleFire' | 'rocketFire' | 'casualty' | 'charge' | 'crush'
+
+export type Shot = {
+  weapon: Weapon
+  hostile: boolean
+  angle: number, barrel: number
+  sx: number, sy: number, tx: number, ty: number
+  duration: number, progress: number
+}
+
+function aim(shooter: Entity, target: Entity, weapon: Shot['weapon']) {
+  const {cx,cy,next,kind} = target
+  if (weapon === 'rover' || next === undefined || !target.progress ||
+      (!isRecruit(kind) && kind !== 'raider' && kind !== 'crawler'))
+    return {tx:cx,ty:cy}
+  const flight = Math.hypot(cx-shooter.cx,cy-shooter.cy)/vehicles[weapon].shotSpeed
+  const dx = target.grid.x(next)+.5-cx, dy = target.grid.y(next)+.5-cy
+  // Never predict past a waypoint: the target may stop or change course there.
+  const lead = Math.min(1,.5*flight*vehicles[kind].speed/Math.hypot(dx,dy))
+  return {tx:cx+dx*lead,ty:cy+dy*lead}
+}
+
+export const wormWarning = 8
+const wormCooldown = Math.round(90/step)
+type Encounter = { p: number, strike: number, victim?: Entity }
+
+export class Mission {
+  readonly operation?: Operation
+  readonly chapter: ActOne | Operation
+  get dispatchMarker() { return this.chapter instanceof ActOne ? this.chapter.dispatch : undefined }
+  readonly hq: Entity
+  units: Entity[] = []
+  deposits: Map<number,number>
+  private funds: number
+  private eastern = 0
+  eastSupply = 0
+  eastLoad = 0
+  get split() { return this.level.id==='commonMeasure' && !this.operation?.finale?.linked }
+  private east(p:number) { return this.split && this.level.grid.x(p)>=this.level.grid.cols/2 }
+  budget(p:number) { return this.east(p) ? this.eastern+(this.easternStorage ? this.stored : 0) : this.credits }
+  get activeHQ() { return this.hq.hp>0 ? this.hq : this.find('eastHQ') ?? this.hq }
+  private uniteCommands() {
+    this.funds += this.eastern
+    this.eastern = 0
+    this.updateGrid()
+  }
+  stored = 0
+  storageLoss = 0
+  private get easternStorage() {
+    return this.split && this.east(this.find('refinery')?.p ?? this.hq.p)
+  }
+  get credits() { return this.funds+(this.easternStorage ? 0 : this.stored) }
+  get storage() {
+    return (this.find('refinery')?.operational ? refineryStorage : 0) +
+      (this.find('vault')?.operational ? vaultStorage : 0)
+  }
+  private spend(amount: number, p:number) {
+    const spice = this.east(p)===this.easternStorage ? Math.min(amount,this.stored) : 0
+    this.stored -= spice
+    if (this.east(p)) this.eastern -= amount-spice
+    else this.funds -= amount-spice
+  }
+  supply = 0
+  load = 0
+  get radarOnline() {
+    const mast = this.find('mast')
+    return !!mast?.operational && mast.powered
+  }
+  private updateGrid() {
+    const sites = this.units.filter(u => !u.hostile && u.operational && isBuilding(u.kind))
+    const grid = (local:Entity[])=>{
+      const supply = local.filter(u=>u.kind==='wind').length*generation
+      let remaining = supply, load = 0
+      for (const kind of ['refinery','barracks','light','mast','turret','heavy','bay','yard','hangar','lodge'] as const) {
+        for (const site of local) if (site.kind===kind) {
+          load += demand[kind]
+          site.powered = remaining>=demand[kind]
+          if (site.powered) remaining -= demand[kind]
+        }
+      }
+      return {supply,load}
+    }
+    const west = grid(sites.filter(u=>!this.east(u.p)))
+    const east = grid(sites.filter(u=>this.east(u.p)))
+    this.supply = west.supply
+    this.load = west.load
+    this.eastSupply = east.supply
+    this.eastLoad = east.load
+    const overflow = Math.max(0,this.stored-this.storage)
+    this.stored -= overflow
+    this.storageLoss += overflow
+  }
+  private nav: ReturnType<typeof navigation>
+  private tactics: Tactics
+  private strategy: Strategy
+  private ticks = 0
+  private nextWorm = wormCooldown
+  private wormTurn = 0
+  private encounter?: Encounter
+  get worm() { return this.result ? undefined : this.encounter }
+  lastTarget?: Entity
+  delivered = 0
+  enemyReserve = 0
+  get enemyIncome() {
+    const {level} = this
+    if (level.id!=='spiceWar' || !this.find('refinery',true)) return false
+    const crawler = this.find('crawler',true)
+    return !!crawler && (crawler.cargo>0 || level.enemyFields.some(p=>this.deposits.get(p)))
+  }
+  get raidLanes() {
+    if (this.result) return new Set<number>()
+    if (this.level.id!=='firstLight') return this.strategy.lanes(this.time)
+    const wave = this.level.waves[this.wave-1]
+    return new Set(wave && this.time-wave.at<8 && this.approaching ? wave.lanes.map(y => y<10 ? 0 : 1) : [])
+  }
+  get raidWarning() {
+    const lanes = this.raidLanes
+    return lanes.size===2 ? 'Both passes' : lanes.has(0) ? 'North pass' : lanes.has(1) ? 'South pass' : ''
+  }
+  time = 0
+  wave = 0
+  feedback = ''
+  result: 'won' | 'lost' | undefined
+  shots: Shot[] = []
+  blocked = new Set<number>()
+  private incoming: {kind:Attacker, p:number, route:number[]}[] = []
+  private lastShot = -Infinity
+  get recentFire() { return this.time-this.lastShot < 5 }
+  get approaching() {
+    return this.incoming.length > 0 || this.units.some(u => u.attacker)
+  }
+  constructor(readonly level: Level, private emit: (event: MissionEvent, source?: Location, producer?: Entity, shot?: Shot) => void = () => {}, seed = Math.floor(Math.random()*2**32)) {
+    this.nav = navigation(level.grid)
+    this.tactics = new Tactics(level,this.nav)
+    this.strategy = new Strategy(level,this.nav,seed)
+    this.deposits = new Map(level.stock)
+    this.funds = level.credits
+    if (level.id==='commonMeasure') this.eastern = level.eastCredits
+    this.hq = this.add('hq',level.hq)
+    for (const p of level.guards) this.add('guard',p)
+    if ('operation' in level) {
+      this.chapter = this.operation = new Operation(level,this,(kind,p,hostile) => this.add(kind,p,hostile),
+        site => {
+          const busy = this.busy()
+          return [...new Set(this.exits(site))].filter(p => !busy.has(p))
+        })
+      this.updateGrid()
+    } else this.chapter = new ActOne(level,this)
+    if (level.id !== 'firstLight') {
+      if (level.id === 'brokenSignal') this.add('relay',level.relay)
+      else if (level.id==='spiceWar') {
+        this.add('refinery',level.refinery,true)
+        this.add('crawler',level.crawler,true)
+      }
+      this.add(level.id==='commonMeasure'?'bunker':'depot',level.depot)
+      for (const p of level.turrets) this.add('turret',p)
+      for (const [kind,p] of level.sentries) {
+        const sentry = this.add(kind,p,true)
+        sentry.sentryPost = p
+        this.tactics.enlist(sentry)
+      }
+    }
+  }
+  private add(kind: Entity['kind'],p: number,hostile = hostileByDefault(kind)) {
+    const unit = new Entity(kind,p,this.level.grid,hostile)
+    this.units.push(unit)
+    if (!unit.mobile) for (const q of unit.cells) this.blocked.add(q)
+    return unit
+  }
+  find(kind: Entity['kind'],hostile = hostileByDefault(kind)) {
+    return this.units.find(u => u.kind === kind && u.hostile === hostile && u.hp > 0)
+  }
+  get underAttack() {
+    if (this.level.id !== 'firstLight') return !!this.shots.length || this.units.some(u => u.cooldown > 0)
+    return this.approaching || this.shots.some(s => s.hostile)
+  }
+  private busy(except?: Entity, victim?: Entity) {
+    const occupied = new Set<number>()
+    for (const u of this.units) if (u !== except && u.mobile) {
+      if (u!==victim) occupied.add(u.p)
+      if (u.next !== undefined) {
+        occupied.add(u.next)
+        for (const p of this.nav.corners(u.p,u.next)) occupied.add(p)
+      }
+    }
+    return occupied
+  }
+  private exits(u: Entity) {
+    return u.cells.flatMap(p => this.nav.neighbors[p]).filter(q => !this.blocked.has(q))
+  }
+  canDeploy(p:number,truck:Entity) {
+    const busy = this.busy(truck)
+    return this.level.grid.footprint(p,2).every(q=>this.nav.passable(q) && !this.blocked.has(q) && !busy.has(q))
+  }
+  replenishes(p: number) {
+    return this.level.id !== 'firstLight' && this.level.spring.p === p
+  }
+  price(kind: Building, p=this.activeHQ.p) {
+    const emergency = kind==='refinery' || (kind==='wind' && !this.units.some(u=>u.kind==='wind' && this.east(u.p)===this.east(p)))
+    return emergency && this.budget(p) < cost[kind] ? 0 : cost[kind]
+  }
+  buildError(kind: Building, p?:number) {
+    if (!available(this.level,kind)) return 'Unavailable in this mission'
+    const site = this.find(kind,false)
+    const limit = limits[kind]
+    if (limit) {
+      if (this.units.filter(u => u.kind===kind && !u.hostile && u.hp>0).length>=limit)
+        return `Limit: ${limit}`
+    } else if (site) return site.operational ? 'Already built' : 'Under construction'
+    const needs = prerequisite[kind]
+    if ((kind==='yard' || kind==='hangar') && !this.find('mast')?.operational) return 'Requires Signal Mast'
+    if (kind==='lodge' && !this.find('radio')) return 'Requires clan radio'
+    if (needs && !this.find(needs,false)?.operational) return `Requires ${buildingNames[needs]}`
+    if (p===undefined && this.level.id==='commonMeasure')
+      return [this.hq,this.find('eastHQ')].some(u=>u && u.hp>0 && this.budget(u.p)>=this.price(kind,u.p)) ? '' : 'Insufficient credits'
+    const tile = p ?? this.hq.p
+    return this.budget(tile) < this.price(kind,tile) ? (this.split ? 'Insufficient local credits' : 'Insufficient credits') : ''
+  }
+  buildable(p: number) {
+    const {terrain,x,cols} = this.level.grid
+    if (this.level.id==='commonMeasure') return terrain(p)==='rock' &&
+      (!this.split || (x(p)<cols/2 ? this.hq.hp>0 : !!this.find('eastHQ')))
+    return terrain(p)==='rock' && (this.level.id==='firstLight' || this.level.id==='brokenSignal' || x(p)<cols/2) &&
+      !(this.level.id==='brassGauge' && this.level.grid.distance(this.level.gate,p)<=1.5)
+  }
+  invalid(kind: Building, p: number) {
+    const {footprint,x,cols} = this.level.grid
+    const {passable,reachable,neighbors} = this.nav
+    const error = this.buildError(kind,p)
+    if (error) return error
+    if (x(p)+siteSize(kind)>cols) return 'Outside map'
+    const area = footprint(p,siteSize(kind)), busy = this.busy()
+    if (area.some(q => !passable(q) || !this.buildable(q)))
+      return this.level.id==='commonMeasure' ? 'Build on an active command’s rock shelf' : 'Build on the western rock shelf'
+    if (this.split && kind==='wind' && this.units.some(u=>u.kind==='wind' && this.east(u.p)===this.east(p)))
+      return 'One Wind Array per command until linked'
+    if (area.some(q => this.blocked.has(q) || busy.has(q))) return 'Site occupied'
+    const open = reachable(this.level.fields[0],new Set([...this.blocked,...area]))
+    if (!area.some(a => neighbors[a].some(b => open.has(b))) ||
+        this.units.some(u => !u.mobile ? !this.exits(u).some(b => open.has(b)) : !open.has(u.p)))
+      return 'Leave an access route'
+    return ''
+  }
+  build(kind: Building, p: number) {
+    const reason = this.invalid(kind,p)
+    if (reason) return reason
+    this.spend(this.price(kind,p),p)
+    const site = this.add(kind,p,false)
+    site.job = new SiteJob(kind)
+    for (const u of this.units) if (u.rally !== undefined && this.blocked.has(u.rally)) u.rally = undefined
+    this.emit('foundation',site)
+    return ''
+  }
+  private spawn(site: Entity, kind: Recruit | 'crawler') {
+    const {x,y} = this.level.grid
+    const busy = this.busy()
+    const p = this.exits(site).sort((a,b) => y(b)-y(a)).find(q => !busy.has(q))
+    if (p === undefined) return false
+    const u = this.add(kind,p)
+    u.angle = Math.atan2(y(p)+.5-site.cy,x(p)+.5-site.cx)
+    const rally = site.rally
+    if (rally !== undefined && !this.blocked.has(rally)) {
+      if (kind === 'crawler' && (this.deposits.get(rally) || this.replenishes(rally))) u.setOrder({type:'harvest',p:rally})
+      else if (!this.deposits.has(rally) || isRecruit(kind)) u.setOrder({type:'move',p:rally})
+    }
+    this.emit(kind==='crawler' ? 'replacement' : 'ready',u,site)
+    return true
+  }
+  private progressSite(site: Entity) {
+    const job = site.job
+    if (!site.powered && !job?.construction) return
+    if (job && job.ticks > 0) job.ticks--
+    if (job && !job.ticks) {
+      if (isBuilding(job.kind)) {
+        site.job = undefined
+        this.emit('built',site)
+        if (job.kind === 'refinery' && !this.find('crawler') && !this.spawn(site,'crawler'))
+          site.job = new SiteJob('crawler',true)
+      } else if (job.kind==='retrofit') {
+        site.upgraded = true
+        site.job = undefined
+        this.emit('built',site)
+      } else if (this.spawn(site,job.kind)) site.job = undefined
+    }
+    if (site.kind === 'refinery' && !site.job && !this.find('crawler'))
+      site.job = new SiteJob('crawler')
+    if (site.waiting.length) this.startNext(site)
+  }
+  recruitPrice(kind: Recruit) {
+    return kind==='truck' && this.operation?.discount ? cost.truck/2 : cost[kind]
+  }
+  recruitLock(kind: Recruit) {
+    if (kind==='lancer' && !this.find('light')?.upgraded) return 'Retrofit Light Factory first'
+    if (kind==='carrier' && !this.find('bay')?.operational) return 'Requires Repair Bay'
+    if (kind==='engineer' && !this.find('mast')?.operational) return 'Requires Signal Mast'
+    return ''
+  }
+  private startNext(site: Entity) {
+    const kind = site.waiting[0]
+    if (!site.powered || site.job || !kind || this.recruitLock(kind) || this.budget(site.p) < this.recruitPrice(kind)) return
+    site.waiting.shift()
+    this.spend(this.recruitPrice(kind),site.p)
+    if (kind==='truck' && this.operation) this.operation.discount = false
+    site.job = new SiteJob(kind)
+    this.emit(site.kind==='barracks' ? 'training' : 'foundation',site)
+  }
+  retrofitError() {
+    const site = this.find('light')
+    if (!available(this.level,'lancer') || !site?.operational) return 'Requires Light Factory'
+    if (site.upgraded) return 'Already upgraded'
+    if (!site.powered) return 'Needs power'
+    if (site.job || site.waiting.length) return 'Factory busy'
+    return this.budget(site.p)<cost.retrofit ? 'Insufficient credits' : ''
+  }
+  retrofit() {
+    const error = this.retrofitError()
+    if (error) return error
+    const site = this.find('light')!
+    this.spend(cost.retrofit,site.p)
+    site.job = new SiteJob('retrofit')
+    this.emit('foundation',site)
+    return ''
+  }
+  train(kind: Recruit = 'rifle') {
+    if (!available(this.level,kind)) return 'Unavailable in this mission'
+    const site = this.find(producer[kind])
+    const name = buildingNames[producer[kind]]
+    if (!site) return `Build ${name} first`
+    if (!site.operational) return `${name} under construction`
+    const lock = this.recruitLock(kind)
+    if (lock) return lock
+    if (site.production.length >= productionLimit) return `Queue full (${productionLimit})`
+    site.waiting.push(kind)
+    this.startNext(site)
+    return ''
+  }
+  cancel(kind: Recruit) {
+    const site = this.find(producer[kind])
+    const index = site?.waiting.lastIndexOf(kind) ?? -1
+    if (!site || index < 0) return `No waiting ${kind} to cancel`
+    site.waiting.splice(index,1)
+    this.startNext(site)
+    return ''
+  }
+  command(group: Entity[], p: number, target?: Entity, action: Action = 'context', append = false) {
+    this.feedback = ''
+    const site = group[0]
+    const {distance} = this.level.grid
+    const open = this.nav.reachable(this.level.fields[0],this.blocked)
+    if (action === 'context' && group.length === 1 && site.canRally) {
+      if (!open.has(p)) return 'Choose a reachable rally point'
+      site.rally = p
+      this.emit('move')
+      return ''
+    }
+    const mobile = group.filter(u => u.mobile && !u.hostile && u.hp > 0)
+    if (!mobile.length) return 'Select a mobile unit'
+    if (action === 'escort' && (!target || target.hostile)) return 'Choose a friendly unit or structure'
+    const orders = new Map<Entity,Order>()
+    if (action==='overrun') {
+      if (!target?.crushable || !this.units.includes(target)) return 'Choose enemy infantry on sand'
+      const tile = target.centerTile
+      const rover = mobile.filter(u => u.kind==='rover')
+        .sort((a,b) => distance(a.p,tile)-distance(b.p,tile))[0]
+      if (!rover) return 'Select a Siege Rover'
+      if (this.units.some(u => u!==rover && u.orders.some(o => o.type==='overrun' && o.p===tile)))
+        return 'Another Rover has this target'
+      orders.set(rover,{type:'overrun',target,p:tile})
+    }
+    const busy = this.busy()
+    for (const u of mobile) busy.delete(u.p)
+    const slots = [...open].filter(q => !busy.has(q)).sort((a,b) => distance(a,p)-distance(b,p))
+    for (const u of mobile) {
+      if (action === 'stop' || action === 'hold') orders.set(u,{type:action})
+      else if (action === 'return' || (action === 'context' && u.kind === 'crawler' && target?.kind === 'refinery' && !target.hostile)) {
+        const refinery = this.find('refinery')
+        if (u.kind === 'crawler' && refinery?.operational && refinery.powered) orders.set(u,{type:'return'})
+      } else if (action==='context' && target?.hostile && target.captured) {
+        return 'Already secured'
+      } else if (action==='context' && target?.hostile && this.operation?.canCapture(target) &&
+          mobile.some(unit => unit.kind==='engineer')) {
+        if (u.kind==='engineer') orders.set(u,{type:'capture',target})
+      } else if (action === 'context' && target?.hostile) {
+        if (target.kind==='link') {
+          const exit = slots.shift()
+          if (u.fighter && exit!==undefined) orders.set(u,{type:'move',p:exit})
+          continue
+        }
+        if (target.kind==='works' && !this.operation?.canCapture(target)) return 'Restore the link and destroy the bunker first'
+        if (['pump','manifest','valve','works'].includes(target.kind)) return 'Use a Field Engineer to capture this site intact'
+        if (u.fighter) orders.set(u,{type:'attack',target})
+      } else if (action==='context' && target?.kind==='bay' && !u.infantry) {
+        orders.set(u,{type:'move',p:target.p})
+      } else if (target && (action === 'escort' || (action === 'context' && !target.hostile && (target.kind === 'crawler' || target.kind==='truck' || target.size > 1)))) {
+        if (u.fighter && target !== u) orders.set(u,{type:'escort',target})
+      } else if (action === 'context' && u.kind === 'crawler' && (this.deposits.get(p) || this.replenishes(p))) {
+        orders.set(u,{type:'harvest',p})
+      } else if (action === 'context' || (action === 'advance' && u.fighter)) {
+        if (!open.has(p)) return 'Route blocked'
+        const dest = slots.shift()
+        if (dest !== undefined) orders.set(u,{type:action === 'advance' ? 'advance' : 'move',p:dest})
+      }
+    }
+    if (!orders.size) return action === 'return' ? 'Select a crawler with a working refinery' : 'Select a combat unit'
+    const queue = append && action !== 'stop' && action !== 'hold'
+    if (queue && [...orders.keys()].some(u => u.queue.length >= 16)) return 'Queue full: 16 pending orders'
+    for (const [u,order] of orders) {
+      if (queue && u.order && !['stop','hold'].includes(u.order.type)) u.queue.push(order)
+      else {
+        u.queue = []
+        u.setOrder(order)
+        if (!u.progress) u.next = undefined
+      }
+    }
+    const types = [...orders.values()].map(o => o.type)
+    const cue = types.includes('attack') || types.includes('advance') || types.includes('overrun') ? 'attack' :
+      types.includes('harvest') || types.includes('return') ? 'harvest' : types.includes('escort') ? 'escort' : 'move'
+    const leader = action === 'stop' || action === 'hold' ? undefined : orders.keys().next().value
+    this.emit(leader?.infantry ? 'infantryOrder' : cue,leader)
+    if (orders.size < mobile.length) this.feedback = action==='overrun' ? 'Nearest Rover assigned' : 'Only compatible units accepted this order'
+    return ''
+  }
+  private walk(u: Entity, goals: number[]) {
+    if (u.wait > 0) return
+    u.next = this.nav.nextStep(u.p,goals,this.blocked,this.busy(u))
+    if (u.next === undefined) u.wait = .25
+  }
+  private travel(u: Entity, p: number) {
+    const {distance} = this.level.grid
+    if (u.p === p) return u.finish()
+    if (u.wait > 0) return
+    const busy = this.busy(u)
+    if (this.blocked.has(p) || busy.has(p)) {
+      const accessible = this.nav.reachable(u.p,new Set([...this.blocked,...busy]))
+      let closest = u.p
+      for (const q of accessible) if (distance(q,p) < distance(closest,p)) closest = q
+      if (closest === u.p) {
+        if (distance(u.p,p) <= 2 || this.blocked.has(p)) u.finish()
+        else u.wait = .25
+        return
+      }
+      this.walk(u,[closest])
+    } else this.walk(u,[p])
+  }
+  private harvest(u: Entity) {
+    const {fields,grid:{distance}} = this.level
+    const {neighbors} = this.nav
+    const site = this.find('refinery',u.hostile)
+    if (!site?.operational || !site.powered) {
+      u.work = 0
+      if (!site?.operational && u.order?.type === 'return') u.finish()
+      return
+    }
+    if (this.level.id === 'spiceWar' && u.hostile) {
+      if (!u.unloading && u.order?.type!=='return' && (u.field === undefined || !this.deposits.get(u.field))) {
+        if (u.wait>0) return
+        u.field = this.strategy.field(u,this.units,this.deposits,new Set([...this.blocked,...this.busy(u)]),this.time)
+        if (u.field === undefined && !u.cargo) {
+          u.wait = 1
+          return
+        }
+      }
+    } else if (this.level.id !== 'firstLight' && (u.field === undefined || !this.deposits.get(u.field))) {
+      u.field = this.level.spring.p
+    } else if (u.field === undefined || !this.deposits.get(u.field)) {
+      u.field = fields.filter(p => this.deposits.get(p)).sort((a,b) => distance(a,u.p)-distance(b,u.p))[0]
+    }
+    if (u.order?.type === 'return' || u.cargo === capacity || u.unloading || (u.field === undefined && u.cargo)) {
+      const exits = this.exits(site)
+      if (!exits.includes(u.p)) return this.walk(u,exits)
+      u.unloading = true
+      if (!u.hostile && u.cargo && this.stored>=this.storage) {
+        u.work = 0
+        return
+      }
+      u.work += step
+      if (u.work >= 1) {
+        if (u.hostile) this.enemyReserve += u.cargo
+        else {
+          const accepted = Math.min(u.cargo,this.storage-this.stored)
+          const crossing = this.level.id === 'firstLight' && this.delivered < this.level.quota && this.delivered+accepted >= this.level.quota
+          this.stored += accepted
+          this.delivered += accepted
+          if (accepted) this.emit(crossing ? 'quota' : 'delivery')
+          u.cargo -= accepted
+          u.work = 0
+          if (u.cargo) return
+        }
+        u.cargo = 0
+        u.finish()
+        if (u.hostile) u.field = undefined
+      }
+      return
+    }
+    if (u.field === undefined) return u.finish()
+    if (!this.deposits.get(u.field)) {
+      if (u.order?.type === 'harvest' && u.order.p !== u.field) u.finish()
+      return
+    }
+    if (u.p !== u.field) {
+      const occupied = this.busy(u).has(u.field)
+      if (!occupied || !neighbors[u.field].includes(u.p)) {
+        this.walk(u,occupied ? neighbors[u.field] : [u.field])
+        if (u.hostile && u.next === undefined) u.field = undefined
+        return
+      }
+    }
+    u.work += step
+    if (Math.round(u.work/step)%3 !== 0) return
+    const stock = this.deposits.get(u.field)!
+    const amount = Math.min(5,capacity-u.cargo,stock)
+    this.deposits.set(u.field,stock-amount)
+    u.cargo += amount
+    if (stock === amount || u.cargo === capacity) {
+      u.work = 0
+      u.unloading = true
+      if (!u.hostile) {
+        this.emit('loaded',u)
+        if (stock === amount) this.emit('empty')
+      }
+    }
+  }
+  private combat(u: Entity) {
+    if (u.kind==='engineer' || u.kind==='truck') return
+    if (!isRecruit(u.kind) && u.kind !== 'raider' && u.kind !== 'turret') return
+    const {x,y} = this.level.grid
+    const min = u.kind === 'rover' ? vehicles.rover.minRange : 0
+    const weapon = vehicles[u.kind], order = u.order
+    const anchor = order?.type === 'escort' ? order.target : undefined
+    if (anchor && anchor.gap(u.cx,u.cy) > 3) {
+      this.walk(u,this.exits(anchor))
+      return
+    }
+    const gap = (t: Entity) => t.gap(u.cx,u.cy)
+    const explicit = order?.type === 'attack' && !order.target.captured ? order.target : undefined
+    const nearby = this.units.filter(t => t.hostile !== u.hostile && t.hp > 0 && !t.captured &&
+      !['pump','manifest','link','works','valve'].includes(t.kind) && gap(t) <= weapon.range &&
+      !(t.kind==='yard' && t.hostile && this.units.some(v=>v.order?.type==='capture' && v.order.target===t)))
+    const duty = this.strategy.duty(u)
+    if (!duty && u.wait<=0 && this.tactics.maneuvering(u)) {
+      u.next = this.tactics.maneuver(u,this.units,this.time,this.blocked,this.busy(u))
+      if (u.next!==undefined) return
+    }
+    const target = explicit ?? chooseTarget(u,u.kind,nearby,duty?.threat ?? this.tactics.target(u))
+    if (min && (target ? gap(target)<min : nearby.length && order?.type !== 'advance')) {
+      u.tooClose = true
+      return
+    }
+    if (target && gap(target) <= weapon.range) {
+      const {tx,ty} = aim(u,target,u.kind)
+      if (u.face(tx,ty,weapon.turn,weapon.tolerance) && u.cooldown <= 0) {
+        u.cooldown = weapon.cooldown
+        this.lastShot = this.time
+        const shot: Shot = {weapon:u.kind,hostile:u.hostile,sx:u.cx,sy:u.cy,tx,ty,progress:0,
+          angle:u.angle,barrel:u.barrel,duration:Math.hypot(tx-u.cx,ty-u.cy)/weapon.shotSpeed}
+        if (u.kind === 'raider' || u.kind === 'turret' || u.kind==='lancer') u.barrel = 1-u.barrel
+        this.shots.push(shot)
+        this.emit(u.hostile ? 'enemyFire' : u.kind==='rifle' ? 'rifleFire' :
+          u.kind==='rocket' ? 'rocketFire' : min ? 'siege' : 'fire',u,undefined,shot)
+      }
+    } else if (!u.mobile) return
+    else if (duty) {
+      if (u.wait<=0) {
+        u.next = this.strategy.step(u,duty,this.blocked,this.busy(u))
+        if (u.next===undefined) u.wait = .25
+      }
+    } else if (u.attacker && this.strategy.regroup(u,this.time)) return
+    else if (u.sentryPost !== undefined) {
+      if (u.wait<=0) {
+        u.next = this.tactics.sentryStep(u,this.blocked,this.busy(u))
+        if (u.next===undefined) u.wait = .25
+      }
+    } else if (order?.type === 'advance') this.travel(u,order.p)
+    else if (explicit || (u.hostile && !anchor)) {
+      if (u.wait > 0) return
+      const objective = explicit ?? this.activeHQ
+      if (!explicit || this.level.id === 'firstLight') this.walk(u,this.exits(objective))
+      if (u.next === undefined) {
+        const firingPositions = [...this.nav.reachable(u.p,this.blocked)].filter(p => {
+          const d = objective.gap(x(p)+.5,y(p)+.5)
+          return d >= min && d <= weapon.range
+        })
+        u.wait = 0
+        this.walk(u,firingPositions)
+      }
+    } else if (anchor && anchor.gap(u.cx,u.cy) > 1.5) this.walk(u,this.exits(anchor))
+  }
+  private abortOverrun(u: Entity) {
+    u.finish()
+    this.feedback = 'Overrun canceled: target moved or route blocked'
+    this.emit('reject',u)
+  }
+  private overrun(u: Entity, order: Extract<Order,{type:'overrun'}>) {
+    const {target,p} = order
+    if (!target.crushable || target.centerTile!==p) return this.abortOverrun(u)
+    const adjacent = this.nav.neighbors[p]
+    if (!adjacent.includes(u.p)) {
+      this.walk(u,adjacent)
+      if (u.next===undefined) this.abortOverrun(u)
+      return
+    }
+    // Only the final cardinal step may enter the original victim's occupied tile.
+    if (target.p!==p || this.busy(u,target).has(p) || this.blocked.has(p)) return this.abortOverrun(u)
+    u.charging = true
+    u.next = p
+    this.emit('charge',u)
+    this.tactics.evade(target,u,this.blocked,this.busy(target))
+  }
+  private act(u: Entity) {
+    if (u.kind === 'turret') {
+      u.cooldown -= step
+      if (u.powered && u.operational) this.combat(u)
+      return
+    }
+    if (u.kind !== 'crawler' && !isRecruit(u.kind) && u.kind !== 'raider') return
+    const {x,y,distance} = this.level.grid
+    u.tooClose = false
+    u.wait -= step
+    u.cooldown -= step
+    if (u.next !== undefined) {
+      const stats = vehicles[u.kind]
+      if (!u.progress && !u.face(x(u.next)+.5,y(u.next)+.5,stats.turn)) return
+      u.progress += step*stats.speed/distance(u.p,u.next)
+      if (u.progress < 1) return
+      if (u.charging) {
+        const order = u.order
+        if (order?.type!=='overrun' || !order.target.crushable ||
+            order.target.p!==u.next || order.target.centerTile!==u.next ||
+            this.busy(u,order.target).has(u.next) || this.blocked.has(u.next)) return this.abortOverrun(u)
+        order.target.hp = 0
+        this.emit('crush',order.target)
+        u.charging = false
+      }
+      u.p = u.next
+      u.next = undefined
+      u.progress = 0
+    }
+    while (u.order && 'target' in u.order && (u.order.target.hp <= 0 || u.order.target.captured)) u.finish()
+    if (u.order?.type==='capture') {
+      const target = u.order.target
+      if (!this.operation?.canCapture(target)) return u.finish()
+      if (target.gap(u.cx,u.cy)>1.5) return this.walk(u,this.exits(target))
+      if (this.operation.capture(target)) u.finish()
+      return
+    }
+    if (u.order?.type==='overrun') return this.overrun(u,u.order)
+    if (u.order?.type === 'move') return this.travel(u,u.order.p)
+    if (u.kind !== 'crawler') return this.combat(u)
+    if (u.order?.type !== 'stop' && u.order?.type !== 'hold') this.harvest(u)
+  }
+  private impacts() {
+    this.shots = this.shots.filter(s => {
+      s.progress += step/s.duration
+      if (s.progress < 1) return true
+      this.emit(impact(s,this.units) ? 'impact' : 'miss',{cx:s.tx,cy:s.ty},undefined,s)
+      return false
+    })
+  }
+  private raids() {
+    if (this.level.id !== 'firstLight') return
+    const {waves,grid:{cell,cols}} = this.level
+    const wave = waves[this.wave]
+    if (wave && this.time >= wave.at) {
+      for (const [i,kind] of wave.roster.entries()) {
+        const lane = wave.lanes[Math.floor(i*wave.lanes.length/wave.roster.length)]
+        const route = this.wave===0 ? [] : this.strategy.firstLightRoute(lane,i,this.units,wave.lanes.length>1)
+        this.incoming.push({kind,p:cell(cols-1,lane+i%5-2),route})
+      }
+      this.wave++
+    }
+    this.incoming = this.incoming.filter(({kind,p,route}) => {
+      if (this.busy().has(p)) return true
+      const raider = this.add(kind,p,true)
+      if (route.length) {
+        this.tactics.enlist(raider)
+        raider.queue = route.map(p => ({type:'advance',p}))
+        raider.finish()
+      }
+      return false
+    })
+  }
+  private dispatch() {
+    const level = this.level, depot = this.find(level.id==='commonMeasure'?'bunker':'depot')
+    if (level.id === 'firstLight' || !depot) return
+    if (level.id==='longWithdrawal' && this.wave>=level.reserves) return
+    if (level.id==='emptyFreight') {
+      if (!this.operation?.deliveries) return
+    } else if ('patrol' in level) {
+      if (this.time < level.patrol.first+this.wave*level.patrol.interval) return
+    } else if (this.enemyReserve < level.raid.cost) return
+    const patrol = 'patrol' in level ? level.patrol : level.raid
+    const active = this.units.filter(u => u.attacker).length
+    const busy = this.busy()
+    const exits = this.exits(depot).filter(p => !busy.has(p) &&
+      ('patrol' in level || level.grid.x(p)<level.grid.x(depot.p)))
+      .sort((a,b) => level.grid.x(a)-level.grid.x(b))
+    const size = 'patrol' in level ? level.patrol.roster.length : level.raid.count
+    const count = Math.min(exits.length,size,patrol.limit-active)
+    if (level.id==='emptyFreight' && count<size) return
+    if (level.id === 'spiceWar') {
+      // Keep the full payment banked until the whole squad can leave together.
+      if (count < size) return
+      this.enemyReserve -= level.raid.cost
+    }
+    if (!count) return
+    if (level.id==='emptyFreight' && this.operation) this.operation.deliveries--
+    this.wave++
+    const members: Entity[] = []
+    for (let i=0;i<count;i++) {
+      const unit = this.add('patrol' in level ? level.patrol.roster[i] : 'raider',exits[i],true)
+      this.tactics.enlist(unit)
+      members.push(unit)
+    }
+    if (level.id==='commonMeasure') {
+      this.operation?.finale?.warnRaid()
+      const east = this.find('eastHQ')
+      for (const [i,u] of members.entries()) {
+        const target = i%2 && east ? east : this.activeHQ
+        u.setOrder({type:'advance',p:level.grid.cell(target===east?38:17,8)})
+        u.queue.push({type:'attack',target})
+      }
+      return
+    }
+    this.strategy.dispatch(members,this.units,this.blocked,this.time)
+    this.strategy.update(this.units,this.blocked,this.time)
+  }
+  private sandworm() {
+    const active = this.encounter
+    if (!active && this.ticks < this.nextWorm) return
+    const {terrain} = this.level.grid
+    if (active) {
+      if (this.time >= active.strike+4) this.encounter = undefined
+      if (this.time !== active.strike) return
+      const victim = this.units.find(u => u.mobile && u.hp>0 && u.centerTile===active.p)
+      if (victim) victim.hp = 0
+      active.victim = victim
+      this.nextWorm = this.ticks+wormCooldown
+      this.emit('breach')
+      return victim
+    }
+    const candidates = this.units.filter(u => u.hp>0 && u.mobile &&
+      (u.progress>0 || (u.kind==='crawler' && u.work>0 && !u.unloading &&
+        u.field!==undefined && this.deposits.get(u.field))) && terrain(u.centerTile)==='sand')
+    if (!candidates.length) return
+    const p = candidates[this.wormTurn++ % candidates.length].centerTile
+    this.encounter = {p,strike:(this.ticks+Math.round(wormWarning/step))*step}
+    this.emit('sandworm')
+  }
+  tick() {
+    if (this.result) return
+    const {level} = this
+    this.time = ++this.ticks*step
+    if (level.id === 'firstLight') {
+      this.raids()
+    } else {
+      const {p,interval,amount} = level.spring
+      if (this.ticks % Math.round(interval/step) === 0)
+        this.deposits.set(p,Math.min(level.stock.get(p)!,this.deposits.get(p)!+amount))
+    }
+    if (this.ticks%20===0) this.strategy.update(this.units,this.blocked,this.time)
+    if (this.ticks%5===0) this.tactics.update(this.units,this.time)
+    for (const u of this.units) {
+      u.hit -= step
+      if (u.hp > 0) this.act(u)
+    }
+    this.impacts()
+    const swallowed = this.sandworm()
+    let gridChanged = false
+    for (const u of this.units) if (u.hp <= 0) {
+      if (!u.hostile && isBuilding(u.kind)) gridChanged = true
+      u.job = undefined
+      u.waiting = []
+      if (u !== swallowed) this.emit(!u.mobile ? 'collapse' : u.infantry ? 'casualty' : 'wreck',u)
+      if (!u.mobile) for (const p of u.cells) this.blocked.delete(p)
+      if (u.kind === 'relay' || u.kind === 'depot' || u.kind==='bunker' || (u.hostile && u.kind === 'refinery')) this.lastTarget = u
+      if (u.kind === 'relay') for (const gun of this.units) if (gun.kind === 'turret' && gun.hostile) gun.powered = false
+      const salvage = level.fields[1]
+      if (u.cargo) this.deposits.set(salvage,this.deposits.get(salvage)!+u.cargo)
+    }
+    this.units = this.units.filter(u => u.hp > 0)
+    if (gridChanged) this.updateGrid()
+    if (this.chapter instanceof ActOne) this.chapter.update()
+    if (level.id !== 'firstLight') {
+      if (this.hq.hp <= 0 && level.id!=='commonMeasure') this.result = 'lost'
+      else if (this.operation) {
+        const split = this.split
+        this.result = this.operation.update(this.ticks)
+        if (split && !this.split) this.uniteCommands()
+      }
+      else if (!this.find(level.id === 'brokenSignal' ? 'relay' : 'refinery',true) && !this.find('depot')) this.result = 'won'
+      if (this.result) return
+      this.dispatch()
+    }
+    let completed = false
+    for (const site of this.units) if (!site.hostile && isBuilding(site.kind)) {
+      if (site.job?.construction && site.job.ticks===1) completed = true
+      this.progressSite(site)
+    }
+    if (completed) this.updateGrid()
+    if (this.activeHQ.hp <= 0) this.result = 'lost'
+    else if (level.id === 'firstLight' && this.wave === level.waves.length && !this.underAttack && this.delivered >= level.quota) this.result = 'won'
+  }
+}

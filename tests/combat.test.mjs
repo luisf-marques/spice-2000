@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createServer } from 'vite'
+
+const vite = await createServer({
+  configFile:false, appType:'custom', server:{middlewareMode:true,watch:null,hmr:false}
+})
+const load = name => vite.ssrLoadModule(`/src/${name}.ts`)
+const { Mission } = await load('sim/mission')
+const { Entity } = await load('sim/entity')
+const { chooseTarget, directDamage, impact } = await load('sim/combat')
+const { firstLight } = await load('data/firstLight')
+const { brokenSignal } = await load('data/brokenSignal')
+const { spiceWar } = await load('data/spiceWar')
+await vite.close()
+
+const { grid } = spiceWar
+const at = grid.cell
+const unit = (kind,x,y,hostile=true) => new Entity(kind,at(x,y),grid,hostile)
+function run(s,ticks) {
+  for (let i=0;i<ticks;i++) s.tick()
+}
+
+test('stationary rock cover modifies direct hits, not movement or vehicle armor', () => {
+  const rifle = unit('rifle',8,13)
+  assert.equal(directDamage('turret',rifle,3),24)
+  rifle.next = at(9,13)
+  rifle.progress = .25
+  assert.equal(directDamage('turret',rifle,3),32)
+  const tank = unit('rover',9,13)
+  assert(directDamage('rocket',tank,3)>directDamage('rocket',rifle,3))
+  assert(directDamage('rocket',tank,1)<directDamage('rocket',tank,3))
+  assert(directDamage('guard',tank,3)<directDamage('guard',rifle,3))
+})
+
+test('siege hits once per enemy, splashes on misses and spares allies', () => {
+  const depot = unit('depot',12,12), rifle = unit('rifle',11,13)
+  const ally = unit('guard',11,12,false), far = unit('rocket',10,13)
+  const shot = {weapon:'rover',hostile:false,sx:7.5,sy:13.5,tx:12.5,ty:13.5}
+  impact(shot,[depot,rifle,ally,far])
+  assert.equal(depot.hp,depot.max-85)
+  assert(rifle.hp<rifle.max)
+  assert.equal(ally.hp,ally.max)
+  assert.equal(far.hp,far.max)
+  const hp = rifle.hp
+  assert(impact(shot,[rifle,ally]))
+  assert(rifle.hp<hp)
+  assert(!impact({...shot,weapon:'guard'},[rifle,ally]))
+})
+
+test('automatic fire considers counters and manual attacks override it', () => {
+  const scout = unit('guard',13,12,false), rifle = unit('rifle',16,12)
+  const raider = unit('raider',15,12), rocket = unit('rocket',13,13,false)
+  assert.equal(chooseTarget(scout,'guard',[raider,rifle]),rifle)
+  assert.equal(chooseTarget(rocket,'rocket',[rifle,raider]),raider)
+  const s = new Mission(spiceWar)
+  s.units.push(scout,rifle,raider)
+  assert.equal(s.command([scout],raider.p,raider),'')
+  s.tick()
+  assert(s.shots.some(shot => shot.weapon==='guard' && shot.tx===raider.cx))
+})
+
+function charge() {
+  const s = new Mission(spiceWar)
+  const rover = unit('rover',12,12,false), infantry = unit('rifle',13,12)
+  s.units.push(rover,infantry)
+  assert.equal(s.command([rover],infantry.p,infantry,'overrun'),'')
+  s.tick()
+  assert(rover.charging)
+  return {s,rover,infantry}
+}
+
+test('overrun reserves one Rover and continues queued orders after contact', () => {
+  const {s,rover,infantry} = charge()
+  const second = unit('rover',14,12,false)
+  s.units.push(second)
+  assert(s.command([second],infantry.p,infantry,'overrun'))
+  assert.equal(s.command([rover],at(14,13),undefined,'context',true),'')
+  run(s,15)
+  assert(!s.units.includes(infantry))
+  assert.equal(rover.p,infantry.p)
+  assert.equal(rover.order.type,'move')
+})
+
+test('escape, stop and rock immunity prevent accidental crushing', () => {
+  for (const stop of [true,false]) {
+    const {s,rover,infantry} = charge()
+    const origin = rover.p
+    if (stop) s.command([rover],origin,undefined,'stop')
+    else {
+      infantry.p = at(14,12)
+      s.units.push(unit('rifle',13,12))
+    }
+    run(s,16)
+    assert.equal(rover.p,origin)
+    assert(!rover.charging && infantry.hp>0)
+    assert(s.units.some(u => u.p===at(13,12) && u.hp>0))
+    infantry.p = at(8,13)
+    assert(s.command([rover],infantry.p,infantry,'overrun'))
+  }
+})
+
+test('hostile infantry count toward raid completion but not army selection', () => {
+  const s = new Mission(firstLight)
+  s.wave = firstLight.waves.length
+  s.delivered = firstLight.quota
+  const enemy = new Entity('rifle',firstLight.grid.cell(25,5),firstLight.grid,true)
+  s.units.push(enemy)
+  s.tick()
+  assert(!enemy.fighter && s.underAttack && !s.result)
+  assert(s.command([enemy],enemy.p))
+  enemy.hp = 0
+  s.tick()
+  assert.equal(s.result,'won')
+})
+
+test('a ready sentry can evade a charge, a reloading sentry cannot', () => {
+  for (const reloading of [false,true]) {
+    const s = new Mission(spiceWar)
+    const target = s.find('rifle',true)
+    target.cooldown = reloading ? .6 : 0
+    target.angle = 0
+    const rover = unit('rover',35,22,false)
+    s.units.push(rover)
+    assert(!s.command([rover],target.p,target,'overrun'))
+    run(s,16)
+    assert.equal(target.hp<=0,reloading)
+  }
+})
+
+test('blocked approach, crawler command and loss of the charging Rover spare infantry', () => {
+  const {s,rover,infantry} = charge()
+  rover.hp = 0
+  s.tick()
+  const crawler = unit('crawler',12,12,false)
+  const other = unit('rover',10,12,false)
+  s.units.push(crawler,other,unit('guard',14,12,false),unit('guard',13,11,false),unit('guard',13,13,false))
+  assert(s.command([crawler],infantry.p,infantry,'overrun'))
+  assert(!s.command([other],infantry.p,infantry,'overrun'))
+  s.tick()
+  assert(!other.order && !other.charging)
+  assert.match(s.feedback,/blocked/)
+  assert(infantry.hp>0)
+})
+
+test('patrols mix infantry while paid raids stay three vehicles', () => {
+  const patrol = new Mission(brokenSignal)
+  run(patrol,brokenSignal.patrol.first*20)
+  assert.deepEqual(patrol.units.filter(u => u.attacker).map(u => u.kind),brokenSignal.patrol.roster)
+  const war = new Mission(spiceWar)
+  war.enemyReserve = 300
+  war.tick()
+  assert.deepEqual(war.units.filter(u => u.attacker).map(u => u.kind),['raider','raider','raider'])
+  assert.equal(war.enemyReserve,0)
+})
+
+test('patrol warnings match committed routes and only near ties vary by seed', () => {
+  function patrol(seed,fortified) {
+    const s = new Mission(brokenSignal,undefined,seed)
+    const guards = s.units.filter(u => u.fighter)
+    if (fortified===undefined) s.units = s.units.filter(u => !u.fighter)
+    else guards.forEach((u,i) => u.p = brokenSignal.routes[fortified][1]+i)
+    run(s,brokenSignal.patrol.first*20)
+    const lane = brokenSignal.routes.findIndex(route => route[0]===s.units.find(u => u.attacker).order.p)
+    assert.equal(s.raidWarning,['North pass','South pass'][lane])
+    run(s,160)
+    assert.equal(s.raidWarning,'')
+    return lane
+  }
+  assert.equal(patrol(1),patrol(1))
+  assert.notEqual(patrol(1),patrol(2))
+  for (const seed of [1,2]) {
+    assert.equal(patrol(seed,0),1)
+    assert.equal(patrol(seed,1),0)
+  }
+})
+
+test('a blocked patrol crossing changes both the route and the warning', () => {
+  const s = new Mission(brokenSignal,undefined,1)
+  run(s,brokenSignal.patrol.first*20)
+  const [lane] = s.raidLanes
+  s.blocked.add(brokenSignal.routes[lane][1])
+  run(s,20)
+  assert.deepEqual([...s.raidLanes],[1-lane])
+  for (const u of s.units.filter(u => u.attacker))
+    assert.equal(u.order.p,brokenSignal.routes[1-lane][0])
+})
+
+test('a sustained incursion holds one paid squad, keeps a depot guard and releases after danger', () => {
+  const s = new Mission(spiceWar,undefined,1)
+  const guards = s.units.filter(u => u.fighter)
+  guards.forEach((u,i) => u.p = at(36+i,15))
+  s.enemyReserve = 900
+  s.tick()
+  assert.equal(s.enemyReserve,600)
+  assert.equal(s.raidWarning,'')
+  s.tick()
+  assert.equal(s.enemyReserve,600)
+  s.units.filter(u => u.attacker).forEach((u,i) => {
+    u.p = at(38,18+i)
+    u.next = undefined
+    u.progress = 0
+  })
+  s.tick()
+  const attackers = s.units.filter(u => u.attacker)
+  assert.equal(attackers.length,6)
+  assert.equal(s.enemyReserve,300)
+  const recalled = attackers.filter(u => s.strategy.duty(u))
+  assert.equal(recalled.length,3)
+  const post = s.units.filter(u => u.sentryPost!==undefined).at(-1)
+  assert(!s.strategy.duty(post))
+  for (let time=1;time<=10;time++) {
+    s.strategy.update(s.units,s.blocked,time)
+    assert(recalled.every(u => s.strategy.duty(u)))
+  }
+  assert.equal(s.strategy.lanes(10).size,0)
+  guards.forEach((u,i) => u.p = spiceWar.guards[i])
+  for (let time=11;time<=14;time++) s.strategy.update(s.units,s.blocked,time)
+  assert(recalled.every(u => !s.strategy.duty(u) && u.order.type==='advance'))
+  assert.equal(s.strategy.lanes(14).size,1)
+  for (const u of recalled) u.hp = 0
+  assert.equal(s.strategy.lanes(14).size,0)
+})
+
+test('crawler retreats with actual cargo, switches fields and resumes deliveries', () => {
+  for (const loaded of [false,true]) {
+    const s = new Mission(spiceWar,undefined,1)
+    const crawler = s.find('crawler',true), guard = s.find('guard')
+    run(s,loaded ? 98 : 75)
+    const field = crawler.field
+    guard.p = at(29,7)
+    run(s,20)
+    const cargo = crawler.cargo
+    assert.equal(cargo>0,loaded)
+    assert(cargo<100)
+    assert.equal(crawler.order?.type,'return')
+    assert.equal(s.enemyReserve,0)
+    guard.p = spiceWar.guards[0]
+    run(s,180)
+    assert.equal(s.enemyReserve,cargo)
+    assert(spiceWar.enemyFields.includes(crawler.field))
+    assert.notEqual(crawler.field,field)
+    run(s,600)
+    assert.equal(s.enemyReserve,cargo+100)
+  }
+})
+
+test('a blocked field cannot pay out and is retried when access returns', () => {
+  const s = new Mission(spiceWar,undefined,1)
+  for (const p of spiceWar.enemyFields) s.blocked.add(p)
+  run(s,100)
+  assert.equal(s.find('crawler',true).field,undefined)
+  assert.equal(s.enemyReserve,0)
+  s.blocked.delete(spiceWar.enemyFields[0])
+  run(s,400)
+  assert.equal(s.enemyReserve,100)
+})
