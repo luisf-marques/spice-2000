@@ -10,6 +10,21 @@ Spice 2000 is a single-player, real-time strategy game about two cities fighting
 
 [First mission](#your-first-mission) · [Veyra](#the-water-road) · [Korran](#the-iron-ledger) · [Controls](#controls) · [Run locally](#run-locally)
 
+## Skirmish (Beta 5)
+
+Choose **Skirmish** below the house cards. Either house can play **Assault** (destroy the eastern depot marked D) or **Survival** (clear six waves). Losing HQ ends either battle. Skirmishes never write campaign progress.
+
+**Narrows** funnels attacks through two rock passes. **Twin Basins** has an open center and a southern bypass. A moving amber band on the map and radar marks a sandstorm. On sand inside the band, both armies move 40% slower and take twice as long to reload. Take shelter on rock.
+
+Each army starts with 60 repair parts and can store 180. Select the support building to see its reach. Each part restores one HP to a damaged vehicle.
+
+| House | Field support | Supply line |
+|---|---|---|
+| Veyra | Powered Mast drones repair one vehicle, even in motion, within 8 tiles at 8 HP/s. | Deliver 100 Spice for 20 parts. Keep storage free. |
+| Korran | A powered, deployed Forge repairs one parked vehicle within 4 tiles at 16 HP/s. Pack and move it to the front. | Keep the Mill powered to recover 40 parts per destroyed enemy vehicle. |
+
+The first attack comes at 40 seconds. **Fixed** uses a 38-second interval. **Adaptive** (default) allows 50 seconds when HQ is badly damaged or fewer than three fighters remain, and cuts the interval to 30 seconds against eight or more fighters. It can swap rifles and rockets to counter your army. Both settings send four units per wave, with at most 12 active attackers.
+
 ## Houses of the Water Road
 
 | House | Campaign | How you hold the road |
@@ -22,8 +37,6 @@ Two other factions shape the conflict. **Meridian** offers fuel in exchange for 
 ## Your first mission
 
 Use a desktop browser with **WebGL 2**, a mouse and a keyboard. Both houses are available from the start. For a first game, choose **House Veyra → Mission 01 → Play**. Expand **Briefing** for field advice and the optional objective, then select **Start mission**.
-
-Veyra’s first selection plays **The Water Road** with English captions. Choose **Skip intro** to go straight to the campaign or **Replay intro** from Veyra’s menu to watch it again.
 
 With **Play in fullscreen**, click the title screen or press `Enter` to activate fullscreen. Use `Alt` + `Enter` to toggle it later.
 
@@ -103,12 +116,18 @@ With **Play in fullscreen**, click the title screen or press `Enter` to activate
 | Select matching units on screen | Double-click a friendly mobile unit |
 | Select all combat units | `F2` |
 | Move, attack, harvest or capture | Right-click a destination or target with the appropriate unit selected |
-| Queue orders | Hold `Shift` while issuing orders |
-| Assign / recall a group | `Ctrl` or `Cmd` + `1`–`9` / press the number alone |
+| Queue orders | Hold `Shift` while issuing orders. Numbered waypoints show the lead unit’s route. |
+| Keep together | `G` with multiple mobile units selected. New moves and attack-moves match the slowest active member. Off by default. |
+| Assign / recall a group | `Ctrl` or `Cmd` + `1`–`9` / press the number alone. Double-tap to center. |
 | Attack-move / escort / stop / hold | `F` / `E` / `X` / `V` with fighters selected |
+| Combat stance | `K` Defensive (default): engage in range. `J` Aggressive: idle fighters pursue armed enemies up to three tiles, then return when contact ends. |
+| Hold / Return fire | `V` cancels orders and fires in place until given a new order. `L` only fires at enemies that hit the unit in the last five seconds, unless you explicitly order an attack. |
 | Pan | `WASD`, arrow keys or click the powered radar |
+| Zoom | Scroll over the map to zoom around the pointer. Fullscreen always fits the entire map. |
 | Objectives / pause / cancel | `O` / `P` / `Esc` |
 | Collapse panel / hide HUD / fullscreen | `H` / hold `Space` / `Alt` + `Enter` |
+
+**Watch the orange arc** behind selected combat vehicles. Direct hits through that 90-degree arc deal 25% more damage. Splash, infantry, unarmed transports and structures are unaffected. Enemy squads can flank isolated vehicles, and patrols can switch approaches to avoid turrets and deployed wagon guns. Keep a second unit nearby and cover both roads.
 
 Shortcuts depend on the selection. Select HQ to build, a Barracks to train infantry, or a factory to produce vehicles. Right-click open ground with a production building selected to set its rally point.
 

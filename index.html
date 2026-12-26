@@ -33,9 +33,6 @@
     }
     opening.showModal()
   </script>
-  <dialog id="houseIntro" aria-label="House Veyra: The First Measure">
-    <button id="skipIntro">Skip intro</button>
-  </dialog>
   <header id="missionBar" aria-label="Mission status" hidden>
     <strong id="demoBadge" hidden>DEMO</strong>
     <div title="Credits">
@@ -242,7 +239,11 @@
         <button id="overrun" data-tip="Overrun [C] · Send one Siege Rover through enemy infantry on sand. Moving off the marked tile avoids the charge." hidden>C · Overrun</button>
         <button id="return" data-tip="Return cargo to refinery [T]">T · Return</button>
         <button id="stop" data-tip="Stop and clear orders [X]">X · Stop</button>
-        <button id="hold" data-tip="Hold position [V]">V · Hold</button>
+        <button id="together" aria-keyshortcuts="G" aria-pressed="false" data-tip="Keep together [G] · Match the slowest squad member on new moves and attack-moves">G · Keep together</button>
+        <button id="defensive" aria-keyshortcuts="K" data-tip="Defensive [K] · Fire at enemies in range without pursuing">K · Defend</button>
+        <button id="aggressive" aria-keyshortcuts="J" data-tip="Aggressive [J] · Idle fighters pursue armed enemies up to 3 tiles, then return">J · Aggressive</button>
+        <button id="hold" data-tip="Hold position [V] · Clear orders and fire in place until ordered to move">V · Hold</button>
+        <button id="retaliate" aria-keyshortcuts="L" data-tip="Return fire [L] · Only fire on recent attackers or explicit attack targets">L · Return fire</button>
       </section>
       <section id="groups" class="detail" aria-label="Control groups" hidden></section>
       </div>
@@ -287,6 +288,17 @@
           </button>
         </div>
       </div>
+      <button id="skirmish">Skirmish · Custom battle</button>
+      <form class="campaign" id="skirmishSetup" hidden>
+        <div class="campaign-head">Skirmish · Independent battle</div>
+        <label>House<select name="house"><option>Veyra</option><option>Korran</option></select></label>
+        <label>Battlefield<select name="arena"><option>Narrows</option><option>Twin Basins</option></select></label>
+        <label>Objective<select name="mode"><option value="assault">Assault · Destroy depot</option><option value="survival">Survival · Six waves</option></select></label>
+        <label>Difficulty<select name="difficulty"><option>Adaptive</option><option>Fixed</option></select></label>
+        <p id="battleIntel" aria-live="polite"></p>
+        <button id="launchBattle">Start skirmish</button>
+        <button id="cancelBattle" type="button">Back to houses</button>
+      </form>
       <div class="campaign" id="campaign" hidden>
         <div class="campaign-head">
           Campaign <span id="label"><img alt="" width="36" height="32">House Veyra</span>
@@ -307,10 +319,8 @@
           <button id="commonMeasure" disabled>Mission 09</button>
         </nav>
         <small id="storage"></small>
-        <small id="introError" role="alert" hidden>Intro unavailable. You can still play the campaign.</small>
         <h1 id="title">Mission 01</h1>
         <button id="start">Play</button>
-        <button id="replayIntro" hidden>Replay intro</button>
         <button id="backToHouses">&larr; Back to Houses</button>
       </div>
       <small>WASD / arrows to pan &middot; Hold Space to hide HUD &middot; P to pause</small>

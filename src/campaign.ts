@@ -4,7 +4,7 @@ import { spiceWar } from './data/spiceWar'
 import { dryCrossing, brassGauge, emptyFreight } from './data/actTwo'
 import { longWithdrawal, nineKeys, commonMeasure } from './data/actThree'
 import { korranLevels } from './data/korran'
-import type { Level } from './data/rules'
+import type { CampaignLevel as Level } from './data/rules'
 
 const veyraLevels: Level[] = [
   firstLight,brokenSignal,spiceWar,

@@ -55,6 +55,7 @@ export const demand: Record<Building|'wagon',number> = {forge:25,gantry:40,wagon
 export function isBuilding(kind: string): kind is Building { return buildings.some(b => b===kind) }
 export function isRecruit(kind: string): kind is Recruit { return recruits.some(r => r===kind) }
 export function available(level: Level, kind: Building | Recruit) {
+  if (level.id==='skirmish' && kind==='engineer') return false
   if ('korran' in level) {
     if (['light','heavy','turret','rover','guard','lancer','carrier','yard','truck','bay','hangar','lodge'].includes(kind)) return false
     if (kind==='engineer') return level.tier>=5
@@ -64,6 +65,7 @@ export function available(level: Level, kind: Building | Recruit) {
     return true
   }
   if (['forge','gantry','sled','wagon','raider','escortRig','motorPool','reclaimer'].includes(kind)) return false
+  if (level.id==='skirmish') return !['hangar','lodge','yard','truck'].includes(kind)
   if (kind==='hangar') return 'finale' in level
   if (kind==='lodge') return 'finale' in level && level.id!=='longWithdrawal'
   if (kind==='yard' || kind==='truck') return level.id==='emptyFreight' || 'finale' in level
@@ -115,7 +117,16 @@ export type KorranLevel = BaseLevel & Stronghold & {
   start:[Building|Recruit|'crawler',number][]
   sites:number[]
 }
-export type Level = KorranLevel | BaseLevel & ({
+export type SkirmishLevel = BaseLevel & Stronghold & {
+  id:'skirmish'
+  arena:'Narrows'|'Twin Basins'
+  survival:boolean
+  adaptive:boolean
+  start:KorranLevel['start']
+  patrol:KorranLevel['patrol']
+} & ({korran:true,tier:number} | {veyra:true})
+export type Level = CampaignLevel | SkirmishLevel
+export type CampaignLevel = KorranLevel | BaseLevel & ({
   id: 'firstLight'
   quota: number
   waves: Wave[]

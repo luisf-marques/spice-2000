@@ -18,6 +18,23 @@ type Duty = { anchor: Entity, threat?: Entity }
 const gap = (a: Entity,b: Entity) => b.gap(a.cx,a.cy)
 const armed = (u: Entity) => !u.hostile && u.operational && !!u.weapon && u.powered
 
+// Check the crossings between waypoints too: a gun can cover a pass without
+// being in range of either end. Ignore the blind side of deployed wagons.
+export function defendedRoute(route:number[], units:Entity[], nav:Nav, walls:Set<number>) {
+  const guns = units.filter(u=>armed(u) && (u.kind==='turret' || u.kind==='wagon'))
+  if (!guns.length) return 0
+  const covered = new Set<Entity>()
+  for (let i=1;i<route.length;i++) {
+    const path = nav.route(route[i-1],route[i],walls)
+    for (const p of [route[i-1],...path]) for (const gun of guns) {
+      const {x,y} = gun.grid
+      if (gun.gap(x(p)+.5,y(p)+.5)<=gun.range && (gun.kind!=='wagon' || gun.covers(x(p)+.5,y(p)+.5)))
+        covered.add(gun)
+    }
+  }
+  return covered.size
+}
+
 export class Strategy {
   private squads: Squad[] = []
   private duties = new Map<Entity,Duty>()
@@ -59,7 +76,7 @@ export class Strategy {
       const target = this.objective(exit,units)
       const reward = target ? Math.max(0,5-this.level.grid.distance(exit,target.p)*.45) : 0
       if (route.some(p => !travel.has(p))) return Infinity
-      return this.losses[i]*2 + travel.get(exit)!*.08 - reward +
+      return this.losses[i]*2 + travel.get(exit)!*.08 - reward + defendedRoute(route,units,this.nav,walls)*5 +
         Math.max(...route.map(p => this.exposure(p,units)))
     })
     if (Math.abs(costs[0]-costs[1])>1.5) return costs[0]<costs[1] ? 0 : 1

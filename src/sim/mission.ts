@@ -1,18 +1,20 @@
 import { available, buildingNames, capacity, cost, demand, generation, isBuilding, isRecruit, limits, prerequisite, producer, productionLimit, refineryStorage, siteSize, vaultStorage, vehicles, type Attacker, type Building, type Level, type Recruit, type Weapon } from '../data/rules'
-import { Entity, hostileByDefault, SiteJob, step, type Action, type Location, type Order, type Wreck } from './entity'
+import { Entity, hostileByDefault, SiteJob, step, type Action, type Location, type Order, type Stance, type Wreck } from './entity'
 import { navigation } from './navigation'
 import { Tactics } from './tactics'
-import { Strategy } from './strategy'
-import { chooseTarget, impact } from './combat'
+import { defendedRoute, Strategy } from './strategy'
+import { chooseTarget, impact, shielding } from './combat'
 import { Operation } from './operation'
 import { Korran } from './korran'
 import { ActOne } from './actOne'
+import { Skirmish } from './skirmish'
 
 export type MissionEvent = 'pack' | 'unfold' | 'repair' | 'sandworm' | 'breach' | 'foundation' | 'built' | 'training' | 'ready' | 'replacement' | 'loaded' | 'miss' |
   'empty' | 'delivery' | 'quota' | 'fire' | 'siege' | 'enemyFire' | 'impact' | 'wreck' |
   'collapse' | 'move' | 'escort' | 'attack' | 'harvest' | 'reject' | 'infantryOrder' | 'rifleFire' | 'rocketFire' | 'casualty' | 'charge' | 'crush'
 
 export type Shot = {
+  shooter: Entity
   weapon: Weapon
   hostile: boolean
   angle: number, barrel: number
@@ -39,7 +41,10 @@ type Encounter = { p: number, strike: number, victim?: Entity }
 export class Mission {
   readonly operation?: Operation
   readonly korran?: Korran
-  readonly chapter: ActOne | Operation | Korran
+  readonly skirmish?: Skirmish
+  readonly chapter: ActOne | Operation | Korran | Skirmish
+  get industrial() { return 'korran' in this.level }
+  get goals() { return this.skirmish?.goals ?? this.objectives?.goals }
   salvage = 0
   wrecks: Wreck[] = []
   get objectives() { return this.korran ?? this.operation }
@@ -107,6 +112,13 @@ export class Mission {
     this.storageLoss += overflow
   }
   private nav: ReturnType<typeof navigation>
+  keepTogether = false
+  route(start:number,end:number) {
+    return this.nav.route(start,end,this.blocked)
+  }
+  routeDefenses(route:number[]) {
+    return defendedRoute(route,this.units,this.nav,this.blocked)
+  }
   private tactics: Tactics
   private strategy: Strategy
   private ticks = 0
@@ -154,7 +166,11 @@ export class Mission {
     if (level.id==='commonMeasure') this.eastern = level.eastCredits
     this.hq = this.add('hq',level.hq)
     for (const p of level.guards) this.add('guard',p)
-    if ('operation' in level || 'korran' in level) {
+    if (level.id==='skirmish') {
+      this.chapter = this.skirmish = new Skirmish(level,this)
+      for (const [kind,p] of level.start) this.add(kind,p,false)
+      this.updateGrid()
+    } else if ('operation' in level || 'korran' in level) {
       const exits = (site:Entity) => {
         const busy = this.busy()
         return [...new Set(this.exits(site))].filter(p => !busy.has(p))
@@ -164,7 +180,7 @@ export class Mission {
       else this.chapter = this.operation = new Operation(level,this,spawn,exits)
       this.updateGrid()
     } else this.chapter = new ActOne(level,this)
-    if (level.id !== 'firstLight' && !('korran' in level)) {
+    if (level.id!=='firstLight' && (level.id==='skirmish' ? !level.survival : !('korran' in level))) {
       if (level.id === 'brokenSignal') this.add('relay',level.relay)
       else if (level.id==='spiceWar') {
         this.add('refinery',level.refinery,true)
@@ -213,7 +229,7 @@ export class Mission {
     return this.level.grid.footprint(p,2).every(q=>this.nav.passable(q) && !this.blocked.has(q) && !busy.has(q))
   }
   pack(u:Entity) {
-    if (!this.korran || !u.convertible || u.hostile || !u.operational || !this.units.includes(u)) return 'Select a deployed Forge or wagon'
+    if (!this.industrial || !u.convertible || u.hostile || !u.operational || !this.units.includes(u)) return 'Select a deployed Forge or wagon'
     u.transition = {toPacked:true,ticks:80,angle:u.angle}
     u.powered = false
     this.updateGrid()
@@ -228,7 +244,7 @@ export class Mission {
       .find(q=>!area.includes(q) && !this.blocked.has(q) && !busy.has(q))
   }
   deploymentError(u:Entity,p:number) {
-    if (!this.korran || !u.convertible || !u.packed || u.transition || u.hostile || !this.units.includes(u)) return 'Select a packed Forge or wagon'
+    if (!this.industrial || !u.convertible || !u.packed || u.transition || u.hostile || !this.units.includes(u)) return 'Select a packed Forge or wagon'
     const {grid,fields} = this.level
     const size = u.kind==='forge' ? 2 : 1
     const area = grid.footprint(p,size)
@@ -443,13 +459,28 @@ export class Mission {
     this.startNext(site)
     return ''
   }
+  setStance(group:Entity[], stance:Stance) {
+    for (const u of group) {
+      if (!u.fighter || u.hp<=0) continue
+      u.stance = stance
+      u.autoTarget = undefined
+      u.pursuitOrigin = undefined
+      if (stance==='hold') {
+        u.queue = []
+        u.setOrder({type:'hold'})
+      } else if (u.order?.type==='hold' || u.order?.type==='stop') u.setOrder()
+      if (!u.order || stance==='hold') {
+        if (!u.progress) u.next = undefined
+        u.wait = 0
+      }
+    }
+  }
   command(group: Entity[], p: number, target?: Entity, action: Action = 'context', append = false) {
     this.feedback = ''
     const site = group[0]
     const {distance} = this.level.grid
-    const open = this.nav.reachable(this.level.fields[0],this.blocked)
     if (action === 'context' && group.length === 1 && site.canRally) {
-      if (!open.has(p)) return 'Choose a reachable rally point'
+      if (!this.nav.reachable(this.level.fields[0],this.blocked).has(p)) return 'Choose a reachable rally point'
       site.rally = p
       this.emit('move')
       return ''
@@ -457,9 +488,8 @@ export class Mission {
     const mobile = group.filter(u => u.mobile && !u.transition && !u.hostile && u.hp > 0)
     if (!mobile.length) return 'Select a mobile unit'
     const wreck = action==='context' && !target && this.wrecks.find(w=>w.p===p)
-    if (wreck) {
-      const vehicle = mobile.find(u=>!u.infantry && u.hp<u.max)
-      if (!vehicle) return 'Select a damaged vehicle'
+    const vehicle = wreck && mobile.find(u=>!u.infantry && u.hp<u.max)
+    if (wreck && vehicle) {
       if (wreck.claim && wreck.claim!==vehicle) return 'Wreck already claimed'
       vehicle.queue = []
       vehicle.setOrder({type:'repair',p,wreck})
@@ -480,9 +510,7 @@ export class Mission {
         return 'Another Rover has this target'
       orders.set(rover,{type:'overrun',target,p:tile})
     }
-    const busy = this.busy()
-    for (const u of mobile) busy.delete(u.p)
-    const slots = [...open].filter(q => !busy.has(q)).sort((a,b) => distance(a,p)-distance(b,p))
+    const moving: Entity[] = []
     for (const u of mobile) {
       if (action === 'stop' || action === 'hold') orders.set(u,{type:action})
       else if (action === 'return' || (action === 'context' && u.kind === 'crawler' && target?.kind === 'refinery' && !target.hostile)) {
@@ -495,8 +523,7 @@ export class Mission {
         if (u.kind==='engineer') orders.set(u,{type:'capture',target})
       } else if (action === 'context' && target?.hostile) {
         if (target.kind==='link') {
-          const exit = slots.shift()
-          if (u.fighter && exit!==undefined) orders.set(u,{type:'move',p:exit})
+          if (u.fighter) moving.push(u)
           continue
         }
         if (target.kind==='works' && !this.operation?.canCapture(target)) return 'Restore the link and destroy the bunker first'
@@ -512,9 +539,36 @@ export class Mission {
       } else if (action === 'context' && u.kind === 'crawler' && (this.deposits.get(p) || this.replenishes(p))) {
         orders.set(u,{type:'harvest',p})
       } else if (action === 'context' || (action === 'advance' && u.fighter)) {
-        if (!open.has(p)) return 'Route blocked'
-        const dest = slots.shift()
-        if (dest !== undefined) orders.set(u,{type:action === 'advance' ? 'advance' : 'move',p:dest})
+        moving.push(u)
+      }
+    }
+    if (moving.length) {
+      const link = action==='context' && target?.kind==='link'
+      if (!link && (!this.nav.passable(p) || this.blocked.has(p))) return 'Route blocked'
+      const busy = this.busy()
+      for (const u of moving) busy.delete(u.p)
+      const squad = this.keepTogether && moving.length>1 ? moving : undefined
+      // Independent attack-move keeps the existing center-first combat deployment.
+      const independent = action==='advance' && !squad
+      const open = this.nav.reachable(this.level.fields[0],this.blocked)
+      if (!link && !open.has(p)) return 'Route blocked'
+      const {x,y} = this.level.grid
+      const origins = moving.map(u=>{
+        const last = append ? u.orders.at(-1) : undefined
+        return last && 'p' in last ? last.p : u.next ?? u.p
+      })
+      const dx = x(p)-origins.reduce((sum,q)=>sum+x(q),0)/moving.length
+      const dy = y(p)-origins.reduce((sum,q)=>sum+y(q),0)/moving.length
+      const slots = independent ? [...open].filter(q=>!busy.has(q)).sort((a,b)=>distance(a,p)-distance(b,p)).slice(0,moving.length)
+        : this.nav.formation(p,moving.length,this.blocked,busy,dx,dy)
+      if (!slots.length) return 'Route blocked'
+      // Match translated positions to compact slots so units don't swap flanks.
+      for (const [i,u] of moving.entries()) {
+        if (!slots.length) break
+        const error = (q:number) => (x(q)-x(origins[i])-dx)**2+(y(q)-y(origins[i])-dy)**2
+        const best = independent ? slots[0] : slots.reduce((a,b)=>error(a)<=error(b) ? a : b)
+        slots.splice(slots.indexOf(best),1)
+        orders.set(u,{type:action==='advance' ? 'advance' : 'move',p:best,squad})
       }
     }
     if (!orders.size) return action === 'return' ? 'Select a crawler with a working refinery' : 'Select a combat unit'
@@ -556,7 +610,15 @@ export class Mission {
         return
       }
       this.walk(u,[closest])
-    } else this.walk(u,[p])
+    } else {
+      u.next = this.nav.nextStep(u.p,[p],this.blocked,busy)
+      // A reserved choke further down the route shouldn't freeze the entire column.
+      if (u.next===undefined && !u.hostile) {
+        const step = this.nav.nextStep(u.p,[p],this.blocked,new Set())
+        if (step!==undefined && this.nav.localSteps(u.p,this.blocked,busy).includes(step)) u.next = step
+      }
+      if (u.next===undefined) u.wait = .25
+    }
   }
   private harvest(u: Entity) {
     const {fields,grid:{distance}} = this.level
@@ -596,6 +658,8 @@ export class Mission {
           const accepted = Math.min(u.cargo,this.storage-this.stored)
           const crossing = this.level.id === 'firstLight' && this.delivered < this.level.quota && this.delivered+accepted >= this.level.quota
           this.stored += accepted
+          if (this.skirmish && !this.industrial)
+            this.skirmish.supply(20*(Math.floor((this.delivered+accepted)/100)-Math.floor(this.delivered/100)))
           this.delivered += accepted
           if (accepted) this.emit(crossing ? 'quota' : 'delivery')
           u.cargo -= accepted
@@ -643,13 +707,14 @@ export class Mission {
     const min = weaponKind==='bolt' ? vehicles.bolt.minRange : u.kind === 'rover' ? vehicles.rover.minRange : 0
     const weapon = vehicles[weaponKind], order = u.order
     const anchor = order?.type === 'escort' ? order.target : undefined
-    if (anchor && anchor.gap(u.cx,u.cy) > 3) {
+    if (anchor && (u.kind==='escortRig' && anchor.kind==='truck' ? !shielding(u,anchor) : anchor.gap(u.cx,u.cy)>3)) {
       this.walk(u,this.exits(anchor))
       return
     }
     const gap = (t: Entity) => t.gap(u.cx,u.cy)
     const explicit = order?.type === 'attack' && !order.target.captured ? order.target : undefined
     const nearby = this.units.filter(t => t.hostile !== u.hostile && t.hp > 0 && !t.captured &&
+      (u.stance!=='retaliate' || (u.attackers.get(t) ?? 0)>this.time) &&
       (weaponKind!=='arc' || u.covers(t.cx,t.cy)) &&
       !['pump','manifest','link','works','valve'].includes(t.kind) && gap(t) <= weapon.range &&
       !(t.kind==='yard' && t.hostile && this.units.some(v=>v.order?.type==='capture' && v.order.target===t)))
@@ -671,9 +736,9 @@ export class Mission {
         return
       }
       if (u.face(tx,ty,weapon.turn,weapon.tolerance) && u.cooldown <= 0) {
-        u.cooldown = weaponKind==='burst' && !u.barrel ? .15 : weapon.cooldown
+        u.cooldown = (weaponKind==='burst' && !u.barrel ? .15 : weapon.cooldown)*(this.skirmish?.exposed(u) ? 2 : 1)
         this.lastShot = this.time
-        const shot: Shot = {weapon:weaponKind,hostile:u.hostile,sx:u.cx,sy:u.cy,tx,ty,progress:0,
+        const shot: Shot = {shooter:u,weapon:weaponKind,hostile:u.hostile,sx:u.cx,sy:u.cy,tx,ty,progress:0,
           angle:u.angle,barrel:u.barrel,duration:Math.hypot(tx-u.cx,ty-u.cy)/weapon.shotSpeed}
         if (u.kind === 'raider' || u.kind === 'turret' || u.kind==='lancer') u.barrel = 1-u.barrel
         this.shots.push(shot)
@@ -706,6 +771,22 @@ export class Mission {
         this.walk(u,firingPositions)
       }
     } else if (anchor && anchor.gap(u.cx,u.cy) > 1.5) this.walk(u,this.exits(anchor))
+    else if (!order && u.stance==='aggressive' && u.wait<=0) {
+      const origin = u.pursuitOrigin ?? u.p
+      const {distance} = this.level.grid
+      const prey = this.units.filter(t=>t.hostile && t.hp>0 && t.weapon && !t.captured &&
+        gap(t)>weapon.range && t.gap(x(origin)+.5,y(origin)+.5)<=weapon.range+3)
+        .sort((a,b)=>gap(a)-gap(b))[0]
+      if (prey) {
+        const range = (p:number)=>prey.gap(x(p)+.5,y(p)+.5)
+        u.next = this.nav.localSteps(u.p,this.blocked,this.busy(u))
+          .filter(p=>distance(p,origin)<=3 && range(p)<gap(prey) && range(p)>=min)
+          .sort((a,b)=>range(a)-range(b))[0]
+        if (u.next!==undefined) u.pursuitOrigin = origin
+      } else if (origin!==u.p) this.walk(u,[origin])
+      else u.pursuitOrigin = undefined
+      if (u.next===undefined) u.wait = .25
+    }
   }
   private abortOverrun(u: Entity) {
     u.finish()
@@ -744,7 +825,7 @@ export class Mission {
       u.brace = 0
       const stats = vehicles[u.kind]
       if (!u.progress && !u.face(x(u.next)+.5,y(u.next)+.5,stats.turn)) return
-      u.progress += step*u.speed/distance(u.p,u.next)
+      u.progress += step*u.speed*(this.skirmish?.exposed(u) ? .6 : 1)/distance(u.p,u.next)
       if (u.progress < 1) return
       if (u.charging) {
         const order = u.order
@@ -795,7 +876,7 @@ export class Mission {
     this.shots = this.shots.filter(s => {
       s.progress += step/s.duration
       if (s.progress < 1) return true
-      this.emit(impact(s,this.units) ? 'impact' : 'miss',{cx:s.tx,cy:s.ty},undefined,s)
+      this.emit(impact(s,this.units,this.time) ? 'impact' : 'miss',{cx:s.tx,cy:s.ty},undefined,s)
       return false
     })
   }
@@ -824,9 +905,11 @@ export class Mission {
   }
   private dispatch() {
     const level = this.level, depot = this.find(level.id==='commonMeasure'?'bunker':'depot')
-    if (level.id === 'firstLight' || !depot) return
+    if (level.id === 'firstLight' || (!depot && !(level.id==='skirmish' && level.survival))) return
     if (level.id==='longWithdrawal' && this.wave>=level.reserves) return
-    if (level.id==='emptyFreight') {
+    if (this.skirmish) {
+      if (!this.skirmish.ready) return
+    } else if (level.id==='emptyFreight') {
       if (!this.operation?.deliveries) return
     } else if ('patrol' in level) {
       if (this.time < level.patrol.first+this.wave*level.patrol.interval) return
@@ -834,12 +917,14 @@ export class Mission {
     const patrol = 'patrol' in level ? level.patrol : level.raid
     const active = this.units.filter(u => u.attacker).length
     const busy = this.busy()
-    const exits = this.exits(depot).filter(p => !busy.has(p) &&
-      ('patrol' in level || level.grid.x(p)<level.grid.x(depot.p)))
+    const entry = depot ? this.exits(depot) : Array.from({length:level.grid.rows},(_,i)=>
+      level.grid.cell(level.grid.cols-1,(i+14)%level.grid.rows))
+    const exits = entry.filter(p => !busy.has(p) && !this.blocked.has(p) &&
+      ('patrol' in level || level.grid.x(p)<level.grid.x(level.depot)))
       .sort((a,b) => level.grid.x(a)-level.grid.x(b))
     const size = 'patrol' in level ? level.patrol.roster.length : level.raid.count
     const count = Math.min(exits.length,size,patrol.limit-active)
-    if (level.id==='emptyFreight' && count<size) return
+    if ((level.id==='emptyFreight' || this.skirmish) && count<size) return
     if (level.id === 'spiceWar') {
       // Keep the full payment banked until the whole squad can leave together.
       if (count < size) return
@@ -847,10 +932,11 @@ export class Mission {
     }
     if (!count) return
     if (level.id==='emptyFreight' && this.operation) this.operation.deliveries--
+    const roster = this.skirmish?.dispatch() ?? ('patrol' in level ? level.patrol.roster : undefined)
     this.wave++
     const members: Entity[] = []
     for (let i=0;i<count;i++) {
-      const unit = this.add('patrol' in level ? level.patrol.roster[i] : 'raider',exits[i],true)
+      const unit = this.add(roster ? roster[i] : 'raider',exits[i],true)
       this.tactics.enlist(unit)
       members.push(unit)
     }
@@ -920,10 +1006,11 @@ export class Mission {
       return wreck.expires>this.time
     })
     let gridChanged = false
-    const mill = this.korran && this.find('reclaimer')
+    const mill = this.industrial ? this.find('reclaimer') : undefined
     for (const u of this.units) if (u.hp <= 0) {
-      if (this.korran && u.hostile && u.mobile && !u.infantry && u!==swallowed) {
+      if (this.industrial && u.hostile && u.mobile && !u.infantry && u!==swallowed) {
         this.wrecks.push({p:u.centerTile,expires:this.time+45})
+        if (mill?.operational && mill.powered) this.skirmish?.supply(40)
         if (mill?.operational && mill.powered && this.salvage<600) {
           this.salvage += 50
           this.funds += 50
@@ -942,9 +1029,19 @@ export class Mission {
     this.units = this.units.filter(u => u.hp > 0)
     if (gridChanged) this.updateGrid()
     if (this.chapter instanceof ActOne) this.chapter.update()
+    if ((this.operation || this.skirmish) && this.ticks%20===0) {
+      const bay = this.find('bay')
+      if (bay?.operational && bay.powered) for (const u of this.units) {
+        if (!u.hostile && u.mobile && !u.infantry && !u.progress && bay.gap(u.cx,u.cy)<=2)
+          u.hp = Math.min(u.max,u.hp+12)
+      }
+    }
     if (level.id !== 'firstLight') {
       if (this.hq.hp <= 0 && level.id!=='commonMeasure') this.result = 'lost'
-      else if (this.korran) this.result = this.korran.update(this.ticks)
+      else if (this.skirmish) {
+        if (this.skirmish.won) this.result = 'won'
+        else if (this.ticks%20===0) this.skirmish.repair()
+      } else if (this.korran) this.result = this.korran.update(this.ticks)
       else if (this.operation) {
         const split = this.split
         this.result = this.operation.update(this.ticks)

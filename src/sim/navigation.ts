@@ -43,8 +43,24 @@ export function navigation({cell,cols,rows,terrain,x,y,distance}: Grid) {
     return result
   }
 
+  // Expand from the destination, not across a nearby ridge or building.
+  function formation(center:number, count:number, walls:Set<number>, busy:Set<number>, dx=0, dy=0) {
+    const slots:number[] = []
+    const seen = new Set([center])
+    for (const p of seen) {
+      if (!walls.has(p) && !busy.has(p)) slots.push(p)
+      if (slots.length===count) break
+      const across = (q:number) => Math.abs((x(q)-x(p))*dx+(y(q)-y(p))*dy)
+      const adjacent = [...edges[p]].sort((a,b)=>distance(a,p)-distance(b,p) || across(a)-across(b))
+      for (const q of adjacent) {
+        if (!walls.has(q) && corners(p,q).every(c=>!walls.has(c))) seen.add(q)
+      }
+    }
+    return slots
+  }
+
   // Only commit the first edge; replan from the next cell with fresh reservations.
-  function nextStep(start: number, goals: number[], walls: Set<number>, busy: Set<number>) {
+  function nextStep(start: number, goals: number[], walls: Set<number>, busy: Set<number>, previous?: Map<number,number>) {
     const ends = goals.filter(p => !walls.has(p) && !busy.has(p))
     if (!ends.length || ends.includes(start)) return
     if (ends.length > 12) {
@@ -71,10 +87,18 @@ export function navigation({cell,cols,rows,terrain,x,y,distance}: Grid) {
         const g = cost.get(p)! + distance(p,q)
         if (g >= (cost.get(q) ?? Infinity)) continue
         cost.set(q,g)
+        previous?.set(q,p)
         first.set(q,first.get(p) ?? q)
         frontier.set(q,g+heuristic(q))
       }
     }
   }
-  return {neighbors,localSteps,passable,corners,reachable,distances,nextStep}
+  function route(start:number, end:number, walls:Set<number>) {
+    const previous = new Map<number,number>()
+    if (nextStep(start,[end],walls,new Set(),previous)===undefined) return []
+    const path = []
+    for (let p=end;p!==start;p=previous.get(p)!) path.push(p)
+    return path.reverse()
+  }
+  return {neighbors,localSteps,passable,corners,reachable,distances,nextStep,formation,route}
 }

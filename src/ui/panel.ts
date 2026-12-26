@@ -1,13 +1,14 @@
 import { available, buildingNames, buildings, capacity, cost, coverReduction, demand, generation, isRecruit, limits, producer, productionLimit, recruits, vaultStorage, type Building } from '../data/rules'
 import type { Mission } from '../sim/mission'
-import { directDamage } from '../sim/combat'
-import type { Action, Entity, SiteJob } from '../sim/entity'
+import { directDamage, shielding } from '../sim/combat'
+import type { Action, Entity, SiteJob, Stance } from '../sim/entity'
 
 const get = (id: string) => document.getElementById(id)!
 const tip = get('tip')
 const panel = get('panel')
 const toggle = get('collapse')
 const actions = { f:'advance', e:'escort', c:'overrun', x:'stop', v:'hold', t:'return' } as const
+const stances = ['defensive','aggressive','retaliate'] as const
 const names = { ...buildingNames, wagon:'Spur Wagon', sled:'Breach Sled', escortRig:'Escort Rig', carrier:'Shield Carrier', engineer:'Field Engineer', truck:'Truck',
   camp:'Fortified Command',eastHQ:'East HQ',radio:'Clan Radio',valve:'Valve House',bunker:'Command Bunker',link:'Central Link',works:'Headworks',
   pump:'Pumping Station', manifest:'Freight Manifest', shelter:'Clan Shelter', workshop:'Workshop',
@@ -54,7 +55,19 @@ function setHint(id:string, value:string) {
   if (!tip.hidden && el.matches(':hover,:focus-visible')) tip.textContent = value
 }
 
-export function bindPanel(issue: (action: Action, append: boolean) => void, group: (id: number, assign: boolean) => void, selectArmy: () => void) {
+function tactics(selected:Entity[]) {
+  const fighters = selected.some(u=>u.fighter)
+  const miner = selected.some(u=>u.kind==='crawler' && !u.hostile)
+  return {
+    advance:fighters, escort:fighters, overrun:selected.some(u=>u.kind==='rover' && u.fighter),
+    return:miner, stop:fighters || miner, hold:fighters || miner,
+    together:selected.filter(u=>u.mobile && !u.hostile && !u.transition).length>1
+  }
+}
+
+export function bindPanel(issue: (action: Action, append: boolean) => void, group: (id: number, assign: boolean) => void,
+  selectArmy: () => void, selection:()=>Entity[], setStance:(stance:Stance)=>void) {
+  for (const stance of stances) get(stance).onclick = ()=>setStance(stance)
   for (const [key,id] of Object.entries(actions)) {
     const el = get(id)
     el.setAttribute('aria-keyshortcuts',key.toUpperCase())
@@ -117,12 +130,23 @@ export function bindPanel(issue: (action: Action, append: boolean) => void, grou
     if (event.ctrlKey || event.metaKey) return
     const key = event.key.toLowerCase()
     const action = Object.entries(actions).find(([k]) => key === k)?.[1]
-    if (action && !get('tactics').hidden && !get(action).hidden) {
+    const allowed = tactics(selection())
+    if (action && allowed[action]) {
       hide()
       issue(action,event.shiftKey)
       return
     }
     if (event.shiftKey) return
+    const stance = stances.find(id=>get(id).getAttribute('aria-keyshortcuts')?.toLowerCase()===key)
+    if (stance && allowed.advance) {
+      hide()
+      setStance(stance)
+      return
+    }
+    if (key==='g' && allowed.together) {
+      get('together').click()
+      return
+    }
     if (event.key === 'F2') {
       event.preventDefault()
       hide()
@@ -179,11 +203,12 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   mode: CommandMode, groups: Map<number,Entity[]>, hovered?: Entity) {
   const crawler = s.find('crawler')
   const siege = s.level.id !== 'firstLight', war = s.level.id === 'spiceWar'
-  const goals = s.objectives?.goals
+  const goals = s.goals
   const targetDown = goals ? goals[0].done : siege && !s.find(war ? 'refinery' : 'relay',true)
   const depotDown = goals ? goals[1].done : siege && !s.find('depot')
-  get('reserve').hidden = !war && !s.korran
-  setHint('reserve',s.korran ? 'Salvage earned · 50 per vehicle with powered Mill' : 'Korran Spice')
+  get('reserve').hidden = !war && !s.korran && !s.skirmish
+  setHint('reserve',s.skirmish?.supplyHint ?? (s.korran ? 'Salvage earned · 50 per vehicle with powered Mill' : 'Korran Spice'))
+  if (s.skirmish) text('funding',`Parts ${s.skirmish.parts}/180`)
   if (s.korran) text('funding',`${s.salvage}/600`)
   if (s.level.id === 'spiceWar') {
     text('funding',depotDown ? 'Production stopped' :
@@ -237,8 +262,9 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   if (s.korran && first.kind==='truck') matchup = 'Unarmed transport. Guard with an Escort Rig.'
   if (hovered?.hostile && first.weapon && mode==='context') {
     const distance = hovered.gap(first.cx,first.cy)
-    const damage = directDamage(first.weapon,hovered,distance)
-    matchup = `${names[hovered.kind]} · ${damage} per direct hit${hovered.covered ? ' (cover)' : ''}`
+    const damage = directDamage(first.weapon,hovered,distance,first)
+    matchup = `${names[hovered.kind]} · ${damage} per direct hit${hovered.covered ? ' (cover)' :
+      hovered.rearHit(first.cx,first.cy) ? ' (rear +25%)' : ''}`
   }
   const symbol = s.operation?.finale?.symbol(first)
   const name = s.korran?.symbol(first) ? `${s.korran.symbol(first)} · ${names[first.kind]}` :
@@ -250,7 +276,12 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   const isRefinery = context === 'refinery'
   const construction = first.job?.construction ? first.job : undefined
   const replacement = isRefinery && first.job?.kind === 'crawler' ? first.job : undefined
-  const activity = first.transition ? `${first.transition.toPacked ? 'Packing' : 'Deploying'} · ${Math.ceil(first.transition.ticks/20)}s` :
+  const activity = s.skirmish?.station===first && first.operational ?
+    `${s.skirmish.tech} · ${!first.powered ? 'No power' : !s.skirmish.parts ? 'No parts' : `${s.skirmish.radius} tiles`}` :
+    first.kind==='escortRig' && first.order?.type==='escort' && first.order.target.kind==='truck' ?
+    (shielding(first,first.order.target) ? 'Shielding truck' : 'Closing on truck') :
+    s.korran?.waiting(first) ? 'Waiting · Send to E' :
+    first.transition ? `${first.transition.toPacked ? 'Packing' : 'Deploying'} · ${Math.ceil(first.transition.ticks/20)}s` :
     first.order?.type==='repair' ? `Repair · ${Math.ceil((80-first.repairTicks)/20)}s · +${Math.floor(first.max/4)} HP max` :
     first.packed ? 'Packed · Production and weapons offline' :
     first.kind==='sled' && first.brace>0 ? first.brace>=1 ? 'Braced' : 'Bracing...' : ''
@@ -259,7 +290,7 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     full && !first.hostile && (isRefinery || first.kind==='crawler') ? `Cargo ${crawler?.cargo ?? 0}/${capacity} · Storage full` :
     first.kind === 'crawler' ? `Cargo ${first.cargo}/${capacity}` : crawler ? `Cargo ${crawler.cargo}/${capacity}` : replacement ?
       (replacement.ticks ? `Crawler in ${replacement.remaining}s` : 'Crawler waiting') : 'No crawler'))
-  const own = !!s.korran && units.length===1 && !first.hostile
+  const own = s.industrial && units.length===1 && !first.hostile
   const convert = own && first.convertible && !construction
   const repair = own && first.mobile && !first.infantry && !first.transition && first.hp<first.max
   get('commands').hidden = !context && !convert && !repair
@@ -336,16 +367,18 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     command(kind,lock || (!factory?.powered ? 'No power' : training || waiting || `${credits} cr`),
       blocked || lock || `${roles[kind]} ${hint} · ${price}${cancel}`,!!blocked || !!lock || queue.length >= productionLimit)
   }
-  const guards = selected.some(u => u.fighter), miner = selected.some(u => u.kind === 'crawler' && !u.hostile)
-  get('tactics').hidden = !guards && !miner
-  get('groups').hidden = !guards && !miner && !groups.size
-  for (const id of ['advance','escort']) {
-    get(id).hidden = !guards
-    get(id).classList.toggle('active',mode === id)
+  const allowed = tactics(selected)
+  get('tactics').hidden = !allowed.stop && !allowed.together
+  get('groups').hidden = get('tactics').hidden && !groups.size
+  for (const [id,enabled] of Object.entries(allowed)) get(id).hidden = !enabled
+  for (const id of ['advance','escort','overrun']) get(id).classList.toggle('active',mode===id)
+  get('together').setAttribute('aria-pressed',String(s.keepTogether))
+  const fighters = selected.filter(u=>u.fighter)
+  for (const id of stances) get(id).hidden = !fighters.length
+  for (const id of [...stances,'hold']) {
+    const count = fighters.filter(u=>u.stance===id).length
+    get(id).setAttribute('aria-pressed',count && count< fighters.length ? 'mixed' : String(count>0))
   }
-  get('return').hidden = !miner
-  get('overrun').hidden = !selected.some(u => u.kind==='rover' && u.fighter)
-  get('overrun').classList.toggle('active',mode==='overrun')
   for (let n=1;n<=9;n++) get(`group${n}`).classList.toggle('active',groups.has(n))
   const placement = building ? `Place ${names[building]} on rock · ${building==='wind' ? `+${generation} power` : `${demand[building]} power`}${demand[building] && s.load+demand[building]>s.supply ? ' · Grid overload' : ''}` :
     mode === 'deploy' ? `Click rock to deploy · ${first.kind==='wagon' ? '15 power · R rotates arc' : '25 power · 2x2'} · Esc cancels` :

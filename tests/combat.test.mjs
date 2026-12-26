@@ -8,6 +8,9 @@ const vite = await createServer({
 const load = name => vite.ssrLoadModule(`/src/${name}.ts`)
 const { Mission } = await load('sim/mission')
 const { Entity } = await load('sim/entity')
+const { navigation } = await load('sim/navigation')
+const { Strategy } = await load('sim/strategy')
+const { grid: createGrid } = await load('data/rules')
 const { chooseTarget, directDamage, impact } = await load('sim/combat')
 const { firstLight } = await load('data/firstLight')
 const { brokenSignal } = await load('data/brokenSignal')
@@ -21,6 +24,155 @@ const unit = (kind,x,y,hostile=true) => new Entity(kind,at(x,y),grid,hostile)
 function run(s,ticks) {
   for (let i=0;i<ticks;i++) s.tick()
 }
+
+test('rear damage uses the launch position and only affects armed mobile vehicles',()=>{
+  for (const kind of ['guard','rifle','truck','crawler','turret']) {
+    const target = unit(kind,10,10,false)
+    const base = directDamage('guard',target,3)
+    for (const [dx,dy] of [[3,0],[0,3],[-3,0]]) {
+      const shooter = unit('guard',13,10)
+      const hp = target.hp
+      impact({shooter,weapon:'guard',hostile:true,sx:target.cx+dx,sy:target.cy+dy,
+        tx:target.cx,ty:target.cy},[target],1)
+      assert.equal(hp-target.hp,kind==='guard' && dx<0 ? Math.round(base*1.25) : base,kind)
+      target.hp = target.max
+    }
+  }
+})
+
+test('Return fire remembers only the shooter for five seconds and respects explicit attacks',()=>{
+  const s = new Mission(firstLight)
+  const guard = s.find('guard')
+  const attacker = s.add('raider',guard.p+3,true)
+  const other = s.add('rifle',guard.p+2,true)
+  s.setStance([guard],'retaliate')
+  s.combat(guard)
+  assert.equal(s.shots.length,0)
+  impact({weapon:'raider',shooter:attacker,hostile:true,sx:attacker.cx,sy:attacker.cy,
+    tx:guard.cx,ty:guard.cy},s.units,s.time)
+  s.time += 4.95
+  s.combat(guard)
+  assert.equal(s.shots[0].tx,attacker.cx)
+  assert.equal(s.shots[0].shooter,guard)
+  guard.cooldown = 0
+  s.time += .05
+  s.combat(guard)
+  assert.equal(s.shots.length,1)
+  assert.equal(s.command([guard],other.p,other),'')
+  s.combat(guard)
+  assert.equal(s.shots[1].tx,other.cx)
+})
+
+test('Defensive stays put, Aggressive returns from pursuit and Hold cancels queued movement',()=>{
+  const s = new Mission(firstLight)
+  const guard = s.find('guard'), origin = guard.p
+  const enemy = s.add('turret',firstLight.grid.cell(7,1),true)
+  enemy.cooldown = 10
+  run(s,20)
+  assert.equal(guard.p,origin)
+  s.setStance([guard],'aggressive')
+  run(s,30)
+  assert.notEqual(guard.p,origin)
+  assert.ok(firstLight.grid.distance(guard.p,origin)<=3)
+  enemy.hp = 0
+  run(s,50)
+  assert.equal(guard.p,origin)
+  assert.equal(s.command([guard],origin+1),'')
+  assert.equal(s.command([guard],origin+2,undefined,'context',true),'')
+  assert.equal(guard.queue.length,1)
+  assert.equal(s.command([guard],0,undefined,'hold',true),'')
+  assert.equal(guard.queue.length,0)
+  run(s,30)
+  assert.equal(guard.stance,'hold')
+  assert.equal(guard.p,origin)
+  s.command([guard],origin+1)
+  assert.equal(guard.stance,'defensive')
+})
+
+test('a wing moves toward an isolated vehicle rear while the leader covers it',()=>{
+  const s = new Mission(firstLight)
+  const guard = s.find('guard')
+  const leader = s.add('raider',guard.p+2,true)
+  const wing = s.add('raider',guard.p+firstLight.grid.cols*2,true)
+  const squad = [guard,leader,wing]
+  for (const u of [leader,wing]) s.tactics.enlist(u)
+  s.tactics.update(squad,1)
+  assert.ok(!s.tactics.maneuvering(leader))
+  const step = s.tactics.maneuver(wing,squad,1,s.blocked,s.busy(wing))
+  assert.ok(firstLight.grid.x(step)<firstLight.grid.x(wing.p))
+})
+
+test('a gun between waypoints shifts a patrol to the other pass only when powered',()=>{
+  const map = createGrid(35,25,()=> 'sand')
+  const c = map.cell
+  const routes = [[c(32,3),c(2,3)],[c(32,21),c(2,21)]]
+  const choose = units=>new Strategy({...brokenSignal,grid:map,routes},navigation(map),1)
+    .lane(units,c(33,12),new Set())
+  const preferred = choose([])
+  const gun = new Entity('turret',c(17,preferred ? 19 : 5),map,false)
+  assert.equal(choose([gun]),1-preferred)
+  gun.powered = false
+  assert.equal(choose([gun]),preferred)
+})
+
+test('ground moves keep flanks and queued squad pace follows only active members',()=>{
+  const s = new Mission(firstLight)
+  const c = firstLight.grid.cell
+  const [north,south] = s.units.filter(u=>u.fighter)
+  const rifle = s.add('rifle',c(7,9),false)
+  const team = [south,rifle,north]
+  const normal = north.speed
+  assert.equal(s.command(team,c(11,9)),'')
+  assert.equal(new Set(team.map(u=>u.order.p)).size,3)
+  assert.ok(firstLight.grid.y(north.order.p)<firstLight.grid.y(south.order.p))
+  s.keepTogether = true
+  assert.equal(s.command(team,c(16,12),undefined,'advance',true),'')
+  assert.equal(north.speed,normal)
+  for (const u of team) u.finish()
+  assert.ok(normal>rifle.speed)
+  assert.equal(north.speed,rifle.speed)
+  assert.equal(s.command([rifle],0,undefined,'stop'),'')
+  assert.equal(north.speed,normal)
+})
+
+test('formation slots and route previews go around a ridge without cutting corners',()=>{
+  const map = createGrid(9,7,(x,y)=>x===4 && y<5 ? 'ridge' : 'sand')
+  const c = map.cell, nav = navigation(map)
+  const walls = new Set([c(3,1)])
+  const slots = nav.formation(c(3,2),6,walls,new Set([c(3,3)]))
+  assert.equal(slots.length,6)
+  assert.ok(slots.every(p=>map.x(p)<4 && !walls.has(p) && p!==c(3,3)))
+  const path = nav.route(c(3,2),c(6,2),walls)
+  assert.equal(path.at(-1),c(6,2))
+  assert.ok([c(3,5),c(4,5),c(5,5)].every(p=>path.includes(p)))
+})
+
+test('a distant occupied choke allows a safe approach but reserves the blocked tile',()=>{
+  const s = new Mission(firstLight)
+  const c = firstLight.grid.cell
+  const [leader,follower] = s.units.filter(u=>u.fighter)
+  leader.p = c(11,5)
+  follower.p = c(7,5)
+  for (let y=0;y<firstLight.grid.rows;y++) if (y!==5) s.blocked.add(c(11,y))
+  assert.equal(s.command([follower],c(16,5)),'')
+  run(s,55)
+  assert.equal(follower.p,c(10,5))
+  assert.notEqual(follower.next,leader.p)
+  assert.equal(s.command([leader],c(12,6)),'')
+  run(s,100)
+  assert.equal(follower.p,c(16,5))
+})
+
+test('an escort rig closes a three-tile gap to enter shielding range',()=>{
+  const s = new Mission(korranLevels[0])
+  const c = s.level.grid.cell
+  const rig = s.add('escortRig',c(6,4),false)
+  const truck = s.add('truck',c(9,4),false)
+  assert.equal(s.command([rig],truck.p,truck),'')
+  run(s,25)
+  assert.ok(truck.gap(rig.cx,rig.cy)<=2)
+  assert.notEqual(rig.p,truck.p)
+})
 
 test('Korran Raiders fire a pair then reload; hostile Raiders keep the original gun',()=>{
   const shots = []

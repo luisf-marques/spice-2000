@@ -24,6 +24,7 @@ const exposures:Record<KorranId,Exposure> = {
 }
 
 export function exposure(level:Level) {
+  if (level.id==='skirmish') return level.arena==='Narrows' ? exposures.redDust : exposures.witnessStones
   return 'korran' in level ? exposures[level.id] : undefined
 }
 

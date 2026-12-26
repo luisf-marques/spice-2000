@@ -10,6 +10,24 @@ await vite.close()
 
 const map = grid(48,30,() => 'sand')
 
+test('wheel zoom anchors the pointed tile and fullscreen still fits the entire map',()=>{
+  const camera = new MapCamera(map)
+  camera.resize(1200,720)
+  camera.centerOn(24*width,15*height)
+  const anchor = camera.getWorldPoint(420,290)
+  const base = camera.zoom
+  camera.zoomAt(420,290,2)
+  assert.equal(camera.zoom,base*2)
+  assert.ok(camera.getWorldPoint(420,290).distanceTo(anchor)<1e-6)
+  camera.resize(1200,720,true)
+  camera.zoomAt(420,290,2)
+  assert.ok(Math.abs(camera.worldView.width-map.cols*width)<1e-6)
+  camera.resize(1200,720)
+  assert.ok(camera.getWorldPoint(420,290).distanceTo(anchor)<1e-6)
+  camera.zoomAt(420,290,.1)
+  assert.equal(camera.zoom,base)
+})
+
 test('fullscreen fits all four map corners in the available HUD space without stretching',() => {
   const camera = new MapCamera(map)
   for (const [w,h] of [[704,346],[2334,1026],[448,282]]) {

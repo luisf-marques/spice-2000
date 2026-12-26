@@ -160,6 +160,23 @@ test('Needle Cut: hunt both jammers and hold with infantry while the Forge moves
   }
 })
 
+test('convoy dispatch respects manual holds and identifies waiting trucks until redirected',()=>{
+  for (const tier of [3,7]) {
+    const s = start(tier)
+    const [truck] = marked(s,'T')
+    const exit = marked(s,'E')[0]
+    assert.equal(s.command([truck],truck.p,undefined,'hold'),'')
+    run(s,tier===3 ? 18 : 20)
+    assert.equal(truck.order.type,'hold')
+    assert.match(s.chapter.alert,/waiting/)
+    assert.equal(s.korran.symbol(truck),'!')
+    assert.match(s.chapter.goals[1].value,/1 waiting/)
+    send(s,[truck],exit)
+    assert.equal(s.korran.symbol(truck),'T')
+    assert.doesNotMatch(s.chapter.goals[1].value,/waiting/)
+  }
+})
+
 for (const tier of [3,7]) {
   test(`${korranLevels[tier-1].id}: a forward screen gets the convoy through; unattended ambushes can intercept it`,()=>{
     for (const seed of seeds) {

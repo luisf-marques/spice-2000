@@ -132,6 +132,10 @@ export class Korran {
   private get jammers() { return this.sites.slice(1).filter(alive).length }
   private get batteries() { return this.guns.filter(alive).length }
   private get needed() { return this.trucks.length-1 }
+  waiting(u:Entity) {
+    const index = this.trucks.indexOf(u)
+    return index>=0 && index<this.departed && alive(u) && (!u.order || u.order.type==='stop' || u.order.type==='hold')
+  }
   private get freed() { return this.liberation.filter(n=>n===liberationTicks).length }
   private get debtPaid() { return this.freed===2 || this.sim.salvage>=salvageQuota }
   private get relieved() {
@@ -185,12 +189,16 @@ export class Korran {
         timer('Beacon',25,'Keep B intact and uncontested with a fighter for 25s')
       ]
       case 'lastTrain':
-      case 'rearGuard': return [
-        count('Safe',Math.min(this.escaped,this.needed),this.needed,`Escort at least ${this.needed} transports to E`),
-        {label:this.departed===this.trucks.length ? 'On road' : 'Next',
-          value:this.departed===this.trucks.length ? String(this.trucks.filter(alive).length) : `${Math.ceil(this.nextTruck-this.sim.time)}s`,
-          done:!this.trucks.some(alive),text:'Account for every truck at the exit or in battle'}
-      ]
+      case 'rearGuard': {
+        const waiting = this.trucks.filter(u=>this.waiting(u)).length
+        const scheduled = this.departed<this.trucks.length
+        const status = scheduled ? `${Math.ceil(this.nextTruck-this.sim.time)}s` : String(this.trucks.filter(alive).length)
+        return [
+          count('Safe',Math.min(this.escaped,this.needed),this.needed,`Escort at least ${this.needed} transports to E`),
+          {label:scheduled ? 'Next' : 'Remaining',value:waiting ? `${status} · ${waiting} waiting` : status,
+            done:!this.trucks.some(alive),text:waiting ? 'Send waiting transports (!) to E' : 'Account for every truck at the exit or in battle'}
+        ]
+      }
       case 'boneMarket': {
         const status = this.sites.map((site,i)=>this.liberation[i]===liberationTicks ? 'free' :
           !alive(site) ? 'lost' : `${Math.ceil((liberationTicks-this.liberation[i])*step)}s`)
@@ -223,7 +231,7 @@ export class Korran {
     if (u===this.ledger) return 'L'
     if (u===this.depot) return u.kind==='bunker' ? 'H' : 'D'
     if (this.guns.includes(u) && this.level.id==='defaultDebt') return 'X'
-    if (this.trucks.includes(u)) return 'T'
+    if (this.trucks.includes(u)) return this.waiting(u) ? '!' : 'T'
     if (!this.sites.includes(u)) return ''
     switch (this.level.id) {
       case 'tollOfIron': return u.hostile ? 'J' : 'B'
@@ -287,6 +295,11 @@ export class Korran {
         id==='charterGate' && !alive(this.depot!)) return
     if (this.sim.time<this.nextWave || this.sim.units.filter(u=>u.attacker).length+patrol.roster.length>patrol.limit) return
     let lane = n%2
+    if (id==='rearGuard' || id==='twoReceipts' || id==='defaultDebt' || id==='witnessStones') {
+      const routes = this.level.routes
+      if (this.sim.routeDefenses(routes[lane])>this.sim.routeDefenses(routes[1-lane]) &&
+          routes[1-lane].every(p=>!this.sim.blocked.has(p))) lane = 1-lane
+    }
     let target:Entity | undefined
     let message = ''
     switch (id) {
@@ -343,9 +356,13 @@ export class Korran {
     const exit = this.sites[0]
     if (this.departed<this.trucks.length && this.sim.time>=this.nextTruck) {
       const u = this.trucks[this.departed++]
-      if (alive(u) && !u.order) u.setOrder({type:'move',p:exit.p})
+      if (alive(u) && exit.gap(u.cx,u.cy)>2) {
+        if (!u.order) {
+          u.setOrder({type:'move',p:exit.p})
+          this.announce('Transport departing · escort to E')
+        } else if (this.waiting(u)) this.announce('Transport waiting (!) · send to E')
+      }
       this.nextTruck += this.level.id==='lastTrain' ? 6 : 16
-      this.announce('Transport departing · escort to E')
     }
     for (const u of this.trucks) if (alive(u) && exit.gap(u.cx,u.cy)<=2) {
       this.escaped++

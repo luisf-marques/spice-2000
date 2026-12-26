@@ -91,7 +91,7 @@ A rifle sentry guards the north and a vehicle guards the south. Send Raiders aft
 
 **1,200 credits · Column plus one Rifle Squad, one Rocket team and three armored tenders · 130/200.** The eastern refinery is falling. The narrow middle road is the only direct passage. The exit **E** is at the eastern edge; **T** marks each tender.
 
-**Win:** get at least two tenders within two tiles of E and account for all three, safe or destroyed. **Loss:** the second tender is lost or HQ falls. **Optional:** all three safe. Tenders are heavy but unarmed. Departures are ordered at 18, 24 and 30 seconds. A manual order can redirect a truck; if stopped, send it to E again.
+**Win:** get at least two tenders within two tiles of E and account for all three, safe or destroyed. **Loss:** the second tender is lost or HQ falls. **Optional:** all three safe. Tenders are heavy but unarmed. Departures are ordered at 18, 24 and 30 seconds. Manual orders take priority. A waiting truck shows **!** after its scheduled departure; send it to E again. Select its escort to check whether the Rig is closing or shielding.
 
 Up to three ambushes start at 21 seconds, 13 seconds apart, alternating north and south. Each pairs a light vehicle with rockets. The Forge starts near the road. Queue a wagon immediately and face it northeast on the shoulder just beyond the first pass. It can open before the first ambush reaches the road. Keep the lane open: the Forge can move onto either shoulder after training. Send a screen ahead and assign a Rig to escort the rear tender. Replacing a screen does not replace a tender.
 
@@ -140,9 +140,9 @@ The first gun destroyed triggers two vehicles and a Rocket team from the southea
 
 **1,750 credits · Field plus a second Escort Rig, two packed Spur Wagons and four transports · 130/200.** Veyra is pursuing the command posts elsewhere. Meridian can still cut off the witnesses. The evacuation road runs along the southern shelf and turns south at the switchback.
 
-**Win:** at least three transports reach within two tiles of E, with all four accounted for. **Loss:** two destroyed or HQ lost. **Optional:** save four. Departures are ordered at 20, 36, 52 and 68 seconds. Watch the next departure counter, then the number still on the road.
+**Win:** at least three transports reach within two tiles of E, with all four accounted for. **Loss:** two destroyed or HQ lost. **Optional:** save four. Departures are ordered at 20, 36, 52 and 68 seconds. Watch the next departure counter, then the number remaining. Redirect any waiting trucks marked **!** to E.
 
-Five possible attacks begin at 15 seconds, 16 apart. Northern groups strike the rear; eastern groups close on the turn. Each brings a vehicle, Rifles and rockets. Face one wagon north near departure and the other east at the bend. Send the first screen to the bend, then let reinforcements cover the final truck as the rear wagon packs and rolls forward. Redirect a blocked transport to E; do not pull the entire escort back for one straggler.
+Five possible attacks begin at 15 seconds, 16 apart. Northern groups strike the rear; eastern groups close on the turn. Each brings a vehicle, Rifles and rockets. Patrols can switch to the less defended road, so watch the direction warning rather than assuming they alternate. Face one wagon north near departure and the other east at the bend. Send the first screen to the bend, then let reinforcements cover the final truck as the rear wagon packs and rolls forward. Redirect a blocked transport to E; do not pull the entire escort back for one straggler.
 
 **Consequence and score:** the families escape independently of the command posts. Drums pass between the two sides of the stereo field as the column departs.
 

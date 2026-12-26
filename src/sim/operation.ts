@@ -142,15 +142,6 @@ export class Operation {
     return true
   }
 
-  private repair() {
-    const bay = this.sim.find('bay')
-    if (!bay?.operational || !bay.powered) return
-    for (const u of this.sim.units) {
-      if (!u.hostile && u.mobile && !u.infantry && !u.progress && bay.gap(u.cx,u.cy)<=2)
-        u.hp = Math.min(u.max,u.hp+12)
-    }
-  }
-
   private crossing() {
     if (this.objective.hp<=0) return 'lost'
     if (!this.guns && this.relieved) return 'won'
@@ -214,7 +205,6 @@ export class Operation {
     }
   }
   update(ticks:number): Mission['result'] {
-    if (ticks%20===0) this.repair()
     if (this.finale) {
       if (ticks%5===0) this.unload()
       return this.finale.update()

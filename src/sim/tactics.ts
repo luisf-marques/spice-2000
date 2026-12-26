@@ -93,8 +93,10 @@ export class Tactics {
         Number(b===previous)-Number(a===previous) || a.hp/a.max-b.hp/b.max || gap(leader,a)-gap(leader,b))[0]
       for (const u of squad) this.plans.get(u)!.focus = focus
       if (!focus || !coverage(focus)) continue
+      const exposed = focus.combatVehicle && isolated(focus)
       const wing = squad.find(u => u.sentryPost===undefined && gap(u,focus)<=6 &&
-        !seen.some(t => gap(u,t)<=u.range) && time>=(this.plans.get(u)!.retry ?? 0))
+        (!seen.some(t => gap(u,t)<=u.range) || (exposed && coverage(focus)>1 && u!==leader &&
+          !focus.rearHit(u.cx,u.cy))) && time>=(this.plans.get(u)!.retry ?? 0))
       if (wing) this.plans.get(wing)!.flank = focus
     }
   }
@@ -134,16 +136,22 @@ export class Tactics {
       plan.retreat = undefined
     }
     const focus = plan.flank
-    if (focus && focus.hp>0 && gap(u,focus)>u.range && defenders.includes(focus)) {
-      plan.retry = time+4
+    if (focus && focus.hp>0 && defenders.includes(focus)) {
+      const exposed = focus.combatVehicle && !defenders.some(t=>t!==focus && gap(t,focus)<=3)
+      plan.retry = time+(exposed ? 1 : 4)
       plan.flank = undefined
       const dx = focus.cx-u.cx, dy = focus.cy-u.cy
       const score = (p: number) => {
         const lateral = Math.abs(dx*(y(p)-y(u.p))-dy*(x(p)-x(u.p)))/gap(u,focus)
         const crowd = units.filter(v => v!==u && v.attacker && distance(p,v.p)<=1.5).length
-        return exposure(p)+crowd*.8-lateral+focus.gap(x(p)+.5,y(p)+.5)*.7
+        const rear = exposed ? focus.rearExposure(x(p)+.5,y(p)+.5) : 0
+        return exposure(p)+crowd*.8-lateral+focus.gap(x(p)+.5,y(p)+.5)*.7-rear*5
       }
-      const best = steps.filter(p => focus.gap(x(p)+.5,y(p)+.5)<gap(u,focus))
+      const best = steps.filter(p => {
+        const d = focus.gap(x(p)+.5,y(p)+.5)
+        if (gap(u,focus)>u.range) return d<gap(u,focus)
+        return exposed && d<=u.range && focus.rearExposure(x(p)+.5,y(p)+.5)>focus.rearExposure(u.cx,u.cy)+.08
+      })
         .sort((a,b) => score(a)-score(b))[0]
       if (best!==undefined && score(best)<score(u.p)) return best
     }

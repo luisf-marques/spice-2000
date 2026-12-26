@@ -19,12 +19,14 @@ export class SiteJob {
 }
 
 export type Location = { cx: number, cy: number }
+export type Stance = 'defensive' | 'aggressive' | 'hold' | 'retaliate'
 export type Wreck = {p:number,expires:number,claim?:Entity}
 
 export type Order =
   | { type:'deploy',p:number,angle:number }
   | { type:'repair',p:number,wreck:Wreck }
-  | { type: 'move' | 'advance' | 'harvest', p: number }
+  | { type: 'move' | 'advance', p: number, squad?: Entity[] }
+  | { type: 'harvest', p: number }
   | { type: 'attack' | 'escort' | 'capture', target: Entity }
   | { type:'overrun', target:Entity, p:number }
   | { type: 'return' | 'hold' | 'stop' }
@@ -43,6 +45,9 @@ export class Entity {
   }
   sentryPost?: number
   autoTarget?: Entity
+  stance: Stance = 'defensive'
+  readonly attackers = new WeakMap<Entity,number>()
+  pursuitOrigin?: number
   charging = false
   powered = true
   upgraded = false
@@ -82,10 +87,29 @@ export class Entity {
   }
   get mobile() { return this.convertible ? this.packed : this.size === 1 && !isBuilding(this.kind) }
   get speed() {
+    const order = this.order
+    const squad = order && (order.type==='move' || order.type==='advance') && order.squad
+    if (!squad) return this.travelSpeed
+    let speed = this.travelSpeed
+    for (const ally of squad) {
+      const active = ally.order
+      if (ally.hp>0 && active && (active.type==='move' || active.type==='advance') && active.squad===squad)
+        speed = Math.min(speed,ally.travelSpeed)
+    }
+    return speed
+  }
+  private get travelSpeed() {
     if (this.kind==='raider' && !this.hostile) return 3.25
     return isRecruit(this.kind) || this.kind==='crawler' || this.kind==='forge' ? vehicles[this.kind].speed : 0
   }
   get fighter() { return !this.hostile && this.mobile && !!this.weapon }
+  get combatVehicle() { return this.mobile && !this.infantry && !!this.weapon }
+  rearExposure(cx:number,cy:number) {
+    const dx = (cx-this.cx)*width, dy = (cy-this.cy)*height
+    if (!this.combatVehicle || (!dx && !dy)) return 0
+    return -(dx*Math.cos(this.angle)+dy*Math.sin(this.angle))/Math.hypot(dx,dy)
+  }
+  rearHit(cx:number,cy:number) { return this.rearExposure(cx,cy)>=Math.SQRT1_2-1e-9 }
   get weapon(): Weapon | undefined {
     if (this.kind==='engineer' || this.kind==='truck') return
     if (this.kind==='escortRig') return 'shield'
@@ -121,6 +145,8 @@ export class Entity {
   get cy() { return this.grid.y(this.p) + this.size / 2 + (this.grid.y(this.next ?? this.p) - this.grid.y(this.p)) * this.progress }
   get orders() { return this.order ? [this.order,...this.queue] : [] }
   setOrder(order?: Order) {
+    if (order?.type==='hold' && this.fighter) this.stance = 'hold'
+    else if (this.stance==='hold' && order) this.stance = 'defensive'
     if (this.order?.type==='repair') this.order.wreck.claim = undefined
     this.repairTicks = this.brace = 0
     if (this.charging) {
@@ -129,6 +155,7 @@ export class Entity {
       this.charging = false
     }
     this.autoTarget = undefined
+    this.pursuitOrigin = undefined
     this.order = order
     this.wait = this.work = 0
     this.unloading = false

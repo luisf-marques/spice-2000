@@ -12,10 +12,12 @@ export class MapCamera {
   private centerX = 0
   private centerY = 0
   private focus = new Vector2()
+  private magnification = 1
+  private fitMap = false
   width = 1
   height = 1
   get zoom() {
-    return Math.max(this.width/(this.grid.cols*W),this.height/(this.grid.rows*H))
+    return (this.fitMap ? 1 : this.magnification)*Math.max(this.width/(this.grid.cols*W),this.height/(this.grid.rows*H))
   }
 
   constructor(private grid: Grid) {}
@@ -29,6 +31,7 @@ export class MapCamera {
   }
 
   resize(width:number,height:number,fitMap=false) {
+    this.fitMap = fitMap
     const viewportWidth = width, viewportHeight = height
     if (fitMap) {
       const mapWidth = this.grid.cols*W, mapHeight = this.grid.rows*H
@@ -46,6 +49,16 @@ export class MapCamera {
     camera.bottom = -camera.top
     camera.updateProjectionMatrix()
     this.centerOn(this.focus.x,this.focus.y)
+  }
+
+  zoomAt(x:number,y:number,factor:number) {
+    if (this.fitMap) return
+    const next = MathUtils.clamp(this.magnification*factor,1,2.5)
+    if (next===this.magnification) return
+    const anchor = this.getWorldPoint(x,y)
+    this.magnification = next
+    this.resize(this.width,this.height)
+    this.centerOn(anchor.x+(this.width/2-x)/this.zoom,anchor.y+(this.height/2-y)/this.zoom)
   }
 
   centerOn(x:number,y:number) {

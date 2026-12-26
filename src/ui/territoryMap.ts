@@ -1,5 +1,5 @@
 import { campaignFor, missionLabel, type campaignResult } from '../campaign'
-import type { Level } from '../data/rules'
+import type { CampaignLevel as Level } from '../data/rules'
 
 // Each border runs south or east. Neighbors trace it in opposite directions.
 const borders = [

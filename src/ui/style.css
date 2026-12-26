@@ -109,6 +109,9 @@ kbd { margin-left: auto; padding: 1px 4px; color: #ccd6d4; border: 1px solid #64
 #console :is(#groups,#tactics) button { padding: 4px 0; font: bold 11px monospace; min-height: 26px }
 #console #tactics button { font: 600 12px system-ui,sans-serif }
 #console #tactics button.active { box-shadow: inset 3px 0 var(--aqua) }
+#tactics #together { grid-column: 1 / -1 }
+#console #tactics button[aria-pressed=true] { background: #17423c; color: var(--aqua); border-color: currentColor }
+#console #tactics button[aria-pressed=mixed] { border-style: dashed; color: var(--gold) }
 #console #groups button:not(.active,:hover,:focus-visible) {
   background: #162126; color: #9eafaf; border-color: #36464b; box-shadow: none;
 }
@@ -203,13 +206,6 @@ body:has(#overlay:not([hidden]) #missionStatus[data-result]:not([hidden])) #audi
 }
 #tip { z-index: 3; right: auto; color: #fff; border-color: var(--aqua); width: max-content; max-width: min(210px,90vw); line-height: 1.4 }
 #banner:empty, [hidden] { display: none !important }
-#houseIntro {
-  width: 100%; height: 100dvh; max-width: none; max-height: none;
-  border: 0; margin: 0; padding: 0; background: black;
-}
-#houseIntro[open] { display: flex; flex-direction: column; align-items: center }
-#houseIntro video { width: 100%; flex: 1; min-height: 0; object-fit: contain }
-#skipIntro { align-self: flex-end; margin: 8px 16px; color: #ffe1ae; background: #281611 }
 #splash {
   width: 100%; height: 100dvh; max-width: none; max-height: none;
   border: 0; margin: 0; padding: 0; overflow: hidden;
@@ -332,7 +328,12 @@ body:not(:has(#splash[open])) article:has(#intro:not([hidden]))::before {
 #intro nav button:disabled::after { content: "Locked"; display: block; font-size: 10px; font-weight: 400 }
 #intro nav button { min-height: 44px; padding-block: 6px }
 #intro button.active { color: #ffe29d; border-color: #e9a754; background: #683313; box-shadow: inset 0 -2px #ffca73 }
-#intro #start {
+#intro #skirmish { display: block; width: 100%; margin-top: 10px; letter-spacing: .08em }
+#skirmishSetup label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; color: #ffe1ae }
+#skirmishSetup select { background: #211711; color: #ffda99; border: 1px solid #9c704b; padding: 8px; width: 62%; font: 600 13px system-ui }
+#battleIntel { font: 14px/1.45 system-ui; color: #e5c6a1 }
+#intro #cancelBattle { width: 100%; margin-top: 8px }
+#intro #start, #intro #launchBattle {
   width: 100%; margin-top: 8px; padding: 13px 0 13px .28em;
   color: #34180b; background: linear-gradient(110deg,#d18739,#ffdc90 50%,#df9141); border-color: #ffcc70;
   font-weight: 800; letter-spacing: .28em; text-transform: uppercase;
@@ -430,6 +431,7 @@ article:has(#missionStatus[data-result]:not([hidden])) {
   box-shadow: inset 0 0 0 4px #10171b,inset 0 0 0 5px #756044,0 20px 70px #000a;
 }
 #territories:empty { display: none }
+#missionStatus[data-result]:has(#territories:empty) { display: block; width: min(530px,96vw) }
 .atlas-head, .atlas-key, .dispatch {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between;
 }
