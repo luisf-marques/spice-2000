@@ -1,4 +1,4 @@
-import { available, buildingNames, buildings, capacity, cost, coverReduction, demand, generation, isRecruit, limits, producer, productionLimit, recruits, vaultStorage, type Building } from '../data/rules'
+import { available, buildingNames, buildings, capacity, cost, coverReduction, crawlerLimit, demand, durations, generation, isRecruit, limits, producer, productionLimit, recruits, vaultStorage, type Building } from '../data/rules'
 import type { Mission } from '../sim/mission'
 import { directDamage, shielding } from '../sim/combat'
 import type { Action, Entity, SiteJob, Stance } from '../sim/entity'
@@ -201,7 +201,7 @@ function progress(id: string, job?: SiteJob) {
 
 export function renderPanel(s: Mission, selected: Entity[], building: Building | undefined, notice: string,
   mode: CommandMode, groups: Map<number,Entity[]>, hovered?: Entity) {
-  const crawler = s.find('crawler')
+  const fleet = s.crawlers
   const siege = s.level.id !== 'firstLight', war = s.level.id === 'spiceWar'
   const goals = s.goals
   const targetDown = goals ? goals[0].done : siege && !s.find(war ? 'refinery' : 'relay',true)
@@ -275,7 +275,20 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
   const isFactory = recruits.some(k => producer[k]===context)
   const isRefinery = context === 'refinery'
   const construction = first.job?.construction ? first.job : undefined
-  const replacement = isRefinery && first.job?.kind === 'crawler' ? first.job : undefined
+  const crawlerJob = isRefinery && first.job?.kind === 'crawler' ? first.job : undefined
+  const cycling = units.length===1 && first.kind==='crawler' && !first.hostile && fleet.length>1
+  const fleetSize = `${fleet.length}/${crawlerLimit(s.level)}`
+  get('buildCrawler').hidden = !isRefinery
+  if (isRefinery) {
+    const error = s.crawlerError()
+    const work = progress('buildCrawler',crawlerJob)
+    const price = `${cost.crawler} cr · ${durations.crawler}s`
+    const status = crawlerJob ? `${crawlerJob.paidCrawler ? 'Paid' : 'Free'} · ${work}` : price
+    text('buildCrawlerStatus',!first.powered ? 'No power' : crawlerJob ? status :
+      fleet.length>=crawlerLimit(s.level) ? 'Full' : `${cost.crawler} cr`)
+    get('buildCrawler').setAttribute('aria-disabled',String(!!error))
+    setHint('buildCrawler',`Build Crawler · ${status} · Fleet ${fleetSize}${error ? ` · ${error}` : ''}`)
+  }
   const activity = s.skirmish?.station===first && first.operational ?
     `${s.skirmish.tech} · ${!first.powered ? 'No power' : !s.skirmish.parts ? 'No parts' : `${s.skirmish.radius} tiles`}` :
     first.kind==='escortRig' && first.order?.type==='escort' && first.order.target.kind==='truck' ?
@@ -286,14 +299,15 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     first.packed ? 'Packed · Production and weapons offline' :
     first.kind==='sled' && first.brace>0 ? first.brace>=1 ? 'Braced' : 'Bracing...' : ''
   get('cargo').hidden = !activity && !construction && !isRefinery && first.kind !== 'crawler'
+  const field = first.field===undefined ? '' : ` · Field ${s.level.fields.indexOf(first.field)+1}`
+  const cargo = isRefinery ? `Fleet ${fleetSize} · Cargo ${fleet.reduce((total,u)=>total+u.cargo,0)}/${fleet.length*capacity}` :
+    `Cargo ${first.cargo}/${capacity}${field}`
   text('cargo',activity || (construction ? `Building: ${construction.remaining}s left` :
-    full && !first.hostile && (isRefinery || first.kind==='crawler') ? `Cargo ${crawler?.cargo ?? 0}/${capacity} · Storage full` :
-    first.kind === 'crawler' ? `Cargo ${first.cargo}/${capacity}` : crawler ? `Cargo ${crawler.cargo}/${capacity}` : replacement ?
-      (replacement.ticks ? `Crawler in ${replacement.remaining}s` : 'Crawler waiting') : 'No crawler'))
+    cargo+(full && !first.hostile ? ' · Storage full: spend or build a Vault' : '')))
   const own = s.industrial && units.length===1 && !first.hostile
   const convert = own && first.convertible && !construction
   const repair = own && first.mobile && !first.infantry && !first.transition && first.hp<first.max
-  get('commands').hidden = !context && !convert && !repair
+  get('commands').hidden = !context && !convert && !repair && !cycling
   get('transform').hidden = !convert
   get('repair').hidden = !repair
   get('rotate').hidden = mode!=='deploy' || first.kind!=='wagon'
@@ -307,8 +321,8 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     const error = s.operation.finale.patrolError
     command('patrol',error || 'Ready','Call three clan fighters at the radio · One active patrol',!!error)
   }
-  get('selectCrawler').hidden = !isRefinery
-  get('selectCrawler').toggleAttribute('disabled',!crawler)
+  get('selectCrawler').hidden = !isRefinery && !cycling
+  get('selectCrawler').toggleAttribute('disabled',!fleet.length)
   get('rally').hidden = !isRefinery && !isFactory
   get('rally').classList.toggle('active',mode === 'rally')
   get('rally').setAttribute('aria-pressed',String(mode === 'rally'))
@@ -410,7 +424,7 @@ export function renderPanel(s: Mission, selected: Entity[], building: Building |
     s.level.id === 'firstLight' && s.delivered >= s.level.quota ? 'Quota met. Defend the HQ.' :
     siege ? 'Select Barracks for infantry or a factory for vehicles.' : 'Protect your two Scout Cars. Only Rifle Squads can be trained here.')
   setHint('unitInfo',[armor,matchup,controls].filter(Boolean).join(' · '))
-  text('banner',notice || placement || close || s.chapter.alert)
+  text('banner',notice || placement || close || s.chapter.alert || s.crawlerWarning)
   const worm = s.worm
   const victim = worm?.victim
   text('wormAlert',!worm ? '' : s.time < worm.strike

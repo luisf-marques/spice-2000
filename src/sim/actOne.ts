@@ -55,7 +55,7 @@ export class ActOne {
   get briefing() {
     switch (this.level.id) {
       case 'firstLight': return 'Fund emergency repairs at Harvest Flats. A storm wrecked Ilyen’s condensers. Build a Wind Array and Refinery, then harvest beyond the home field. Spend credits or add a Spice Vault when full. Spending never reduces deliveries. Cover the crawler with rifles on rock and watch both passes in the last raid.'
-      case 'brokenSignal': return 'Open the Water Road for Ilyen’s convoy. Korran’s relay directs both guns. The depot sends patrols. Strike either first; troops already deployed will keep fighting. Harvest south and screen Rocket Troops with Scouts. Build a Wind Array, Barracks and Signal Mast for radar.'
+      case 'brokenSignal': return 'Open the Water Road for Ilyen’s convoy. Korran’s relay directs both guns. The depot sends patrols. Strike either first; troops already deployed will keep fighting. Select the Refinery to build a second Crawler for 150 credits. Escort it to the rich southern field. Screen Rocket Troops with Scouts. Build a Wind Array, Barracks and Signal Mast for radar.'
       case 'spiceWar': return 'Break Korran’s supply line in the Eastern Spice Basin. Every 300 Spice buys three Raiders, up to six active. Intercept their only crawler in the north to cut income; the depot can still spend reserves. Retrofit the Light Factory for Lancers. Power heavy production with a second Wind Array. Siege Rovers overrun infantry on sand [C].'
     }
   }

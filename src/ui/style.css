@@ -94,6 +94,8 @@ progress::-webkit-progress-value { background: var(--aqua) }
 #commands button.active { box-shadow: inset 3px 0 var(--aqua),inset 0 0 12px #69ffe231 }
 #commands button.training { background: linear-gradient(90deg,#20544e var(--done),#20292e var(--done)) }
 #commands button { position: relative }
+#commands #buildCrawler { font: bold 11px system-ui; color: var(--gold); overflow-wrap: anywhere }
+.compact #commands #buildCrawler { font-size: 10px }
 #commands :is(#transform,#rotate,#repair) { font: bold 12px system-ui; color: var(--gold) }
 .compact #commands :is(#transform,#rotate,#repair) { font-size: 10px; overflow-wrap: anywhere }
 #queue { grid-column: 1 / -1; font: 12px monospace; overflow-wrap: anywhere; color: var(--gold) }

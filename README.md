@@ -10,6 +10,12 @@ Spice 2000 is a single-player, real-time strategy game about two cities fighting
 
 [First mission](#your-first-mission) · [Veyra](#the-water-road) · [Korran](#the-iron-ledger) · [Controls](#controls) · [Run locally](#run-locally)
 
+## Crawler fleets
+
+Select a powered **Refinery → Build Crawler** to buy another harvester for **150 credits**. Production takes eight seconds, one at a time. Both houses can field **2** Crawlers in missions 1–3, **3** in 4–6 and **4** in 7–9 or skirmish. The first is free. If all are lost, the Refinery replaces one free unless a paid Crawler is already being built.
+
+The first Crawler works the home spring. Extras seek separate stocked fields. Use **Next Crawler** to cycle through them, right-click a field to redirect one, or press `T` to return cargo. If storage fills, spend credits or add a Vault. In **Broken Signal**, screen the southern field with Scouts and rally Rocket Troops nearby before advancing on the depot.
+
 ## Skirmish (Beta 5)
 
 Choose **Skirmish** below the house cards. Either house can play **Assault** (destroy the eastern depot marked D) or **Survival** (clear six waves). Losing HQ ends either battle. Skirmishes never write campaign progress.

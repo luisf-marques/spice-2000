@@ -416,10 +416,21 @@ class Battlefield {
         this.notify(error || `Removed one waiting ${kind}`)
       }
     }
-    button('selectCrawler').onclick = () => {
+    button('buildCrawler').onclick = () => {
       if (this.paused || this.sim.result || productionContext(this.selected) !== 'refinery') return
-      const crawler = this.sim.find('crawler')
-      if (!crawler) return this.notify('No crawler available')
+      const error = this.sim.buildCrawler()
+      if (error) audio?.play('reject')
+      this.notify(error || 'Crawler production started')
+    }
+    let lastCrawler:Entity | undefined
+    button('selectCrawler').onclick = () => {
+      if (this.paused || this.sim.result) return
+      const selected = this.selected[0]
+      const current = selected?.kind==='crawler' && !selected.hostile ? selected : lastCrawler
+      const fleet = this.sim.crawlers
+      if (!fleet.length) return this.notify('No crawler available')
+      const crawler = fleet[current ? (fleet.indexOf(current)+1)%fleet.length : 0]
+      lastCrawler = crawler
       this.mode = 'context'
       this.selected = [crawler]
       this.camera.centerOn(crawler.cx*W,crawler.cy*H)
@@ -485,7 +496,7 @@ class Battlefield {
       events.abort()
       this.clearOutcome()
       radar.onclick = null
-      for (const id of [...buildings,...recruits,'transform','rotate','repair','patrol','selectCrawler','retrofit','rally','missions','pause','objectives','restart','continue']) {
+      for (const id of [...buildings,...recruits,'transform','rotate','repair','patrol','buildCrawler','selectCrawler','retrofit','rally','missions','pause','objectives','restart','continue']) {
         button(id).onclick = button(id).oncontextmenu = null
       }
       this.effects.dispose()
@@ -954,6 +965,11 @@ class Battlefield {
       }
       if (selected) {
         g.lineStyle(2,u.hostile ? red : aqua).strokeEllipse(a,b,W*u.size,H*u.size)
+        if (!u.hostile && u.kind==='crawler' && u.field!==undefined) {
+          const field = point(u.field)
+          g.lineStyle(2/zoom,gold).strokeEllipse(field.x,field.y,W,H)
+          g.marker(String(this.level.fields.indexOf(u.field)+1),field.x,field.y,zoom)
+        }
         if (u.combatVehicle) {
           g.lineStyle(3/zoom,0xff913c)
           for (let i=-4;i<4;i++) {

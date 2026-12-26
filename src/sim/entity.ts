@@ -9,7 +9,7 @@ export const step = .05
 export class SiteJob {
   readonly total: number
   ticks: number
-  constructor(readonly kind: keyof typeof durations, ready = false) {
+  constructor(readonly kind: keyof typeof durations, ready = false, readonly paidCrawler = false) {
     this.total = Math.round(durations[kind]/step)
     this.ticks = ready ? 0 : this.total
   }
@@ -70,6 +70,7 @@ export class Entity {
   work = 0
   unloading = false
   field?: number
+  manualField = false
   rally?: number
   order?: Order
   queue: Order[] = []
@@ -159,7 +160,13 @@ export class Entity {
     this.order = order
     this.wait = this.work = 0
     this.unloading = false
-    if (order?.type === 'harvest') this.field = order.p
+    if (order?.type === 'harvest') {
+      this.field = order.p
+      this.manualField = true
+    } else if (this.kind==='crawler' && order && order.type!=='return') {
+      this.field = undefined
+      this.manualField = false
+    }
   }
   finish() { this.setOrder(this.queue.shift()) }
   face(cx: number, cy: number, rate: number, tolerance = .01) {

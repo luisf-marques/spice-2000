@@ -13,6 +13,8 @@ const { firstLight } = await load('data/firstLight')
 const { brokenSignal } = await load('data/brokenSignal')
 const { spiceWar } = await load('data/spiceWar')
 const { korranLevels } = await load('data/korran')
+const { commonMeasure } = await load('data/actThree')
+const { skirmishLevel } = await load('data/skirmish')
 await vite.close()
 
 function run(s,seconds) {
@@ -255,6 +257,149 @@ test('opening supports two squads, free power recovery, and no early radar',()=>
   assert.equal(s.units.filter(u=>u.kind==='rifle').length,2)
   assert.equal(s.radarOnline,false)
   assert.match(s.buildError('mast'),/Unavailable/)
+})
+
+test('fleet cap includes the first Crawler, reserves the production slot and charges local funds once',()=>{
+  for (const [level,limit] of [[korranLevels[2],2],[korranLevels[3],3],[korranLevels[5],3],
+    [korranLevels[6],4],[commonMeasure,4],[skirmishLevel(false,'Narrows',true,false),4]]) {
+    const s = new Mission(level)
+    const east = s.split && s.budget(level.eastHQ)
+    for (let i=1;i<limit;i++) {
+      const before = s.credits
+      assert.equal(s.buildCrawler(),'')
+      assert.match(s.buildCrawler(),/busy/)
+      assert.equal(s.credits,before-150)
+      run(s,8)
+      assert.equal(s.crawlers.length,i+1)
+    }
+    if (s.split) assert.equal(s.budget(level.eastHQ),east)
+    assert.match(s.buildCrawler(),/limit/)
+  }
+})
+
+test('a paid Crawler pauses for power and blocked exits, and replaces a total loss without duplication',()=>{
+  const s = new Mission(brokenSignal)
+  build(s,'wind',1,7)
+  build(s,'refinery',7,9)
+  const site = s.find('refinery')
+  assert.equal(s.buildCrawler(),'')
+  s.crawlers[0].hp = 0
+  site.powered = false
+  run(s,2)
+  assert.equal(site.job.remaining,8)
+  assert.match(s.buildCrawler(),/power/)
+  site.powered = true
+  const blockers = [...new Set(s.exits(site))].map(p=>s.add('rifle',p,false))
+  run(s,9)
+  assert.equal(s.crawlers.length,0)
+  assert.match(s.buildCrawler(),/blocked/)
+  blockers[0].hp = 0
+  run(s,.1)
+  assert.equal(s.crawlers.length,1)
+  assert.equal(site.job,undefined)
+  assert.equal(s.buildCrawler(),'')
+  run(s,8)
+  s.crawlers[1].hp = 0
+  s.tick()
+  assert.equal(site.job,undefined)
+  s.crawlers[0].hp = 0
+  s.tick()
+  const credits = s.credits
+  run(s,8)
+  assert.equal(s.crawlers.length,1)
+  assert.equal(s.credits,credits)
+})
+
+test('rebuilding a Refinery with a surviving Crawler does not provide another free unit',()=>{
+  const s = new Mission(firstLight)
+  build(s,'wind',1,4)
+  build(s,'refinery',7,5)
+  const original = s.find('crawler')
+  s.command([original],0,undefined,'stop')
+  assert.equal(s.buildCrawler(),'')
+  s.find('refinery').hp = 0
+  s.tick()
+  build(s,'refinery',7,5)
+  assert.deepEqual(s.crawlers,[original])
+  build(s,'vault',3,4)
+  assert.match(s.buildCrawler(),/credits/)
+})
+
+test('extra Crawlers choose distinct fields, warn on exposure, and respect manual orders',()=>{
+  const s = new Mission(skirmishLevel(false,'Narrows',true,false))
+  const [home,south,north] = s.level.fields
+  const gun = s.add('turret',south+1,true)
+  gun.cooldown = 100
+  assert.equal(s.buildCrawler(),'')
+  run(s,8.1)
+  const [first,second] = s.crawlers
+  assert.equal(first.field,home)
+  assert.equal(second.field,south)
+  assert.match(s.crawlerWarning,/enemy range/)
+  assert.equal(s.buildCrawler(),'')
+  run(s,8.1)
+  const third = s.crawlers[2]
+  assert.equal(third.field,north)
+  assert.equal(s.crawlerWarning,'')
+  assert.equal(s.command([second],north),'')
+  run(s,1)
+  assert.equal(second.field,north)
+  assert.equal(s.command([second],0,undefined,'stop'),'')
+  s.deposits.set(north,0)
+  run(s,1)
+  assert.equal(third.field,south)
+  assert.equal(second.field,undefined)
+  assert.equal(second.order.type,'stop')
+})
+
+test('two simultaneous unloads respect the last storage slots and only grant parts for accepted cargo',()=>{
+  const s = new Mission(skirmishLevel(false,'Narrows',true,false))
+  const [first] = s.crawlers
+  const second = s.add('crawler',first.p-s.level.grid.cols,false)
+  first.cargo = second.cargo = capacity
+  s.stored = refineryStorage-125
+  const parts = s.skirmish.parts
+  run(s,2)
+  assert.equal(s.delivered,125)
+  assert.equal(s.stored,refineryStorage)
+  assert.equal(first.cargo+second.cargo,75)
+  assert.equal(s.skirmish.parts,parts+20)
+  assert.equal(s.buildCrawler(),'')
+  run(s,2)
+  assert.equal(s.delivered,200)
+  assert.equal(s.skirmish.parts,parts+40)
+})
+
+test('Broken Signal: a second Crawler pays for itself while a southern push clears both targets',()=>{
+  const c = brokenSignal.grid.cell
+  function opening(seed,extra) {
+    const s = new Mission(brokenSignal,undefined,seed)
+    build(s,'wind',1,7)
+    build(s,'refinery',7,9)
+    if (extra) assert.equal(s.buildCrawler(),'')
+    run(s,1)
+    build(s,'barracks',3,7)
+    run(s,1)
+    const barracks = s.find('barracks')
+    assert.equal(s.command([barracks],c(10,20)),'')
+    run(s,2)
+    const army = ()=>s.units.filter(u=>u.fighter)
+    assert.equal(s.command(army(),c(12,20),undefined,'advance'),'')
+    let recruited = 0, income
+    for (let t=20;t<150 && !s.result;t+=5) {
+      if (!barracks.waiting.length) assert.equal(s.train(++recruited%3 ? 'rocket' : 'rifle'),'')
+      if (t===90) {
+        income = s.delivered-(extra ? cost.crawler : 0)
+        assert.equal(s.crawlers.length,extra ? 2 : 1)
+      }
+      if (t>=50 && t%10===0)
+        assert.equal(s.command(army(),s.find('depot') ? c(37,22) : c(39,8),undefined,'advance'),'')
+      run(s,5)
+    }
+    assert.equal(s.result,'won')
+    return income
+  }
+  for (const seed of [1,2,72]) assert.ok(opening(seed,true)>opening(seed,false))
 })
 
 test('partial delivery holds excess, spending restores space and preserves quota progress',()=>{

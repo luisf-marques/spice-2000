@@ -1,4 +1,4 @@
-import { available, buildingNames, capacity, cost, demand, generation, isBuilding, isRecruit, limits, prerequisite, producer, productionLimit, refineryStorage, siteSize, vaultStorage, vehicles, type Attacker, type Building, type Level, type Recruit, type Weapon } from '../data/rules'
+import { available, buildingNames, capacity, cost, crawlerLimit, demand, generation, isBuilding, isRecruit, limits, prerequisite, producer, productionLimit, refineryStorage, siteSize, vaultStorage, vehicles, type Attacker, type Building, type Level, type Recruit, type Weapon } from '../data/rules'
 import { Entity, hostileByDefault, SiteJob, step, type Action, type Location, type Order, type Stance, type Wreck } from './entity'
 import { navigation } from './navigation'
 import { Tactics } from './tactics'
@@ -357,6 +357,26 @@ export class Mission {
     this.emit('foundation',site)
     return ''
   }
+  get crawlers() { return this.units.filter(u=>u.kind==='crawler' && !u.hostile && u.hp>0) }
+  crawlerError() {
+    const site = this.find('refinery')
+    if (!site?.operational) return 'Requires completed Refinery'
+    if (!site.powered) return 'No power'
+    if (site.job) return site.job.ticks ? 'Refinery busy' : 'Exit blocked'
+    const count = this.crawlers.length
+    if (!count) return 'Free replacement pending'
+    if (count>=crawlerLimit(this.level)) return 'Fleet limit reached'
+    return this.budget(site.p)<cost.crawler ? 'Insufficient credits' : ''
+  }
+  buildCrawler() {
+    const error = this.crawlerError()
+    if (error) return error
+    const site = this.find('refinery')!
+    this.spend(cost.crawler,site.p)
+    site.job = new SiteJob('crawler',false,true)
+    this.emit('foundation',site)
+    return ''
+  }
   private spawn(site: Entity, kind: Recruit | 'crawler') {
     const {x,y} = this.level.grid
     const busy = this.busy()
@@ -369,7 +389,7 @@ export class Mission {
       if (kind === 'crawler' && (this.deposits.get(rally) || this.replenishes(rally))) u.setOrder({type:'harvest',p:rally})
       else if (!this.deposits.has(rally) || isRecruit(kind)) u.setOrder({type:'move',p:rally})
     }
-    this.emit(kind==='crawler' ? 'replacement' : 'ready',u,site)
+    this.emit(kind==='crawler' && !site.job?.paidCrawler ? 'replacement' : 'ready',u,site)
     return true
   }
   private progressSite(site: Entity) {
@@ -620,8 +640,42 @@ export class Mission {
       if (u.next===undefined) u.wait = .25
     }
   }
+  private crawlerWarningUntil = 0
+  get crawlerWarning() {
+    return this.time<this.crawlerWarningUntil ? 'Crawler route in enemy range · Send an escort or choose another field' : ''
+  }
+  private assignField(u:Entity) {
+    const {fields,grid:{distance,x,y}} = this.level
+    const home = this.level.id==='firstLight' ? undefined : this.level.spring.p
+    const stocked = (p:number)=>!!this.deposits.get(p)
+    if (u.unloading || u.order?.type==='return' || u.wait>0) return
+    if (u.field!==undefined && u.manualField && (stocked(u.field) || u.field===home)) return
+    u.manualField = false
+    const fleet = this.crawlers
+    if (home!==undefined && fleet[0]===u && !u.cargo) {
+      u.field = home
+      return
+    }
+    if (u.field!==undefined && (stocked(u.field) || u.field===home && fleet[0]===u)) return
+    const candidates = fields.filter(stocked)
+    if (fleet.length===1) {
+      u.field = home ?? candidates.sort((a,b)=>distance(a,u.p)-distance(b,u.p))[0]
+      return
+    }
+    const claims = new Set(fleet.filter(v=>v!==u).map(v=>v.field))
+    const distances = this.nav.distances(u.p,this.blocked)
+    const reachable = candidates.filter(p=>distances.has(p))
+    reachable.sort((a,b)=>Number(claims.has(a))-Number(claims.has(b)) || distances.get(a)!-distances.get(b)!)
+    u.field = reachable[0]
+    if (u.field===undefined) {
+      u.wait = 1
+      return
+    }
+    const threats = this.units.filter(t=>t.hostile && t.operational && t.powered && t.weapon && !t.captured)
+    if ([u.p,...this.route(u.p,u.field)].some(p=>threats.some(t=>t.gap(x(p)+.5,y(p)+.5)<=t.range)))
+      this.crawlerWarningUntil = this.time+8
+  }
   private harvest(u: Entity) {
-    const {fields,grid:{distance}} = this.level
     const {neighbors} = this.nav
     const site = this.find('refinery',u.hostile)
     if (!site?.operational || !site.powered) {
@@ -638,11 +692,7 @@ export class Mission {
           return
         }
       }
-    } else if (this.level.id !== 'firstLight' && (u.field === undefined || !this.deposits.get(u.field))) {
-      u.field = this.level.spring.p
-    } else if (u.field === undefined || !this.deposits.get(u.field)) {
-      u.field = fields.filter(p => this.deposits.get(p)).sort((a,b) => distance(a,u.p)-distance(b,u.p))[0]
-    }
+    } else this.assignField(u)
     if (u.order?.type === 'return' || u.cargo === capacity || u.unloading || (u.field === undefined && u.cargo)) {
       const exits = this.exits(site)
       if (!exits.includes(u.p)) return this.walk(u,exits)
@@ -672,7 +722,10 @@ export class Mission {
       }
       return
     }
-    if (u.field === undefined) return u.finish()
+    if (u.field === undefined) {
+      if (u.order) u.finish()
+      return
+    }
     if (!this.deposits.get(u.field)) {
       if (u.order?.type === 'harvest' && u.order.p !== u.field) u.finish()
       return

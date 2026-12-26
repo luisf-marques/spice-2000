@@ -1,5 +1,5 @@
 export const width = 56, height = 40, capacity = 100
-export const cost = { forge:300,gantry:450,wagon:260,sled:300,reclaimer:160, motorPool:300, raider:115, escortRig:235, hangar:220, lodge:250, bay:240, yard:280, carrier:260, engineer:105, truck:240, wind:120, vault:100, mast:150, barrier:40, retrofit:180, lancer:210,
+export const cost = { crawler:150, forge:300,gantry:450,wagon:260,sled:300,reclaimer:160, motorPool:300, raider:115, escortRig:235, hangar:220, lodge:250, bay:240, yard:280, carrier:260, engineer:105, truck:240, wind:120, vault:100, mast:150, barrier:40, retrofit:180, lancer:210,
   refinery:350, barracks:250, light:300, heavy:450, turret:260, rifle:70, rocket:140, guard:155, rover:300 }
 export const productionLimit = 10
 export const durations = { forge:8,gantry:11,wagon:7,sled:11,reclaimer:5, motorPool:8, raider:5, escortRig:9, hangar:6, lodge:7, bay:7, yard:8, carrier:10, engineer:6, truck:12, wind:4, vault:4, mast:6, barrier:2, retrofit:8, lancer:9,
@@ -126,6 +126,11 @@ export type SkirmishLevel = BaseLevel & Stronghold & {
   patrol:KorranLevel['patrol']
 } & ({korran:true,tier:number} | {veyra:true})
 export type Level = CampaignLevel | SkirmishLevel
+export function crawlerLimit(level:Level) {
+  if (level.id==='skirmish' || 'finale' in level) return 4
+  if ('korran' in level) return level.tier<=3 ? 2 : level.tier<=6 ? 3 : 4
+  return 'operation' in level ? 3 : 2
+}
 export type CampaignLevel = KorranLevel | BaseLevel & ({
   id: 'firstLight'
   quota: number

@@ -66,6 +66,7 @@ The repair crews have one set of spare fins left. Veyra must sell a harvest befo
 Korran's relay directs guns onto the road. A convoy is waiting beyond the southern turn. Its drivers need a route, not a battlefield swept clean.
 
 - **Live:** HQ, two Scouts, 1,070 credits. Add tier 02. Destroy the northeast relay and southeast depot in either order; protect HQ. No convoy escort trigger.
+- **Economy:** The home seam starts at 200 Spice. Select the Refinery and spend 150 credits on a second Crawler to work the 900-Spice southern field. Rally rockets behind Scouts near the southern pass and strike the depot before the next patrol. A fast single-Crawler attack is still viable.
 - **Tactics:** A powered Mast brings radar online. The relay disables both guns when destroyed; the depot stops new patrols, not troops already in the field. Patrols favor exposed passes and can return to defend. Harvest south, put Scouts ahead of rockets and decide whether to silence the guns or suppress production first.
 - **Outcome:** The first convoy reaches Ilyen. Its drivers saw Korran paying troops with Spice from the eastern basin. On defeat they turn back rather than enter the crossfire.
 - **Optional:** Earn the convoy commendation by keeping radar online from the first target's destruction through the second. Earlier outages do not count. Restoring power after a break during the assault restores radar but not the commendation.

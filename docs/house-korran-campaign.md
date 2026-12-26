@@ -2,6 +2,8 @@
 
 **Campaign guide · spoilers.** Nine missions, numbered independently of [The Water Road](house-veyra-campaign.md). The battlefield orders below are playable rules. The settlements, bargains and council decisions explain those orders; they are not extra objectives.
 
+**Crawler fleets:** Build extras at a powered Refinery for 150 credits each. The fleet cap rises from two to three in mission 04 and four in mission 07. Guard the original Crawler in Red Dust: a replacement does not restore its commendation.
+
 ## The bargain
 
 The settlement pumps at **Cinder Reach** need fuel. Meridian offers it against the next season's tolls, and House Korran stations its armor on the Water Road. Every draw of water and every promise of fuel goes into the same brass-bound ledger. You command the rear guard. At first your job is to keep the bargain, even if that means turning back Veyra's relief crews.
